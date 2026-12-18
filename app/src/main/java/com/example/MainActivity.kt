@@ -1,0 +1,250 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.example.model.StarfallRoute
+import com.example.model.StarfallThemeOption
+import com.example.ui.components.StarfieldBackground
+import com.example.ui.screens.AchievementsScreen
+import com.example.ui.screens.GameScreen
+import com.example.ui.screens.HighScoresScreen
+import com.example.ui.screens.MainMenuScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ShopScreen
+import com.example.ui.theme.StarfallTheme
+import com.example.viewmodel.StarfallViewModel
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: StarfallViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            StarfallTheme {
+                StarfallApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.onAppPaused()
+    }
+}
+
+@Composable
+private fun StarfallApp(viewModel: StarfallViewModel) {
+    val navController = rememberNavController()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val saveData by viewModel.saveState.collectAsStateWithLifecycle()
+    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val dialogueState by viewModel.dialogueState.collectAsStateWithLifecycle()
+    val blurpleFlashToken by viewModel.blurpleFlashToken.collectAsStateWithLifecycle()
+
+    val themeOption = remember(saveData.theme) {
+        StarfallThemeOption.fromId(saveData.theme)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.statusMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // SAF Save Export (.sav)
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val content = viewModel.buildExportSaveText()
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                }
+                viewModel.notifyStatus("STARFALL.sav exported successfully.")
+            }.onFailure { err ->
+                viewModel.notifyStatus("Export failed: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    // SAF Save Import (.sav)
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    stream.bufferedReader(Charsets.UTF_8).readText()
+                }.orEmpty()
+                viewModel.importSaveText(raw)
+            }.onFailure { err ->
+                viewModel.notifyStatus("Could not load save: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        StarfieldBackground(
+            themeOption = themeOption,
+            photoSensitivity = saveData.photoSensitivity
+        )
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = StarfallRoute.Menu.route,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                composable(StarfallRoute.Menu.route) {
+                    MainMenuScreen(
+                        onPlay = {
+                            viewModel.startGame()
+                            navController.navigate(StarfallRoute.Game.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShop = {
+                            viewModel.playMenuSfx()
+                            viewModel.dismissDialogue()
+                            navController.navigate(StarfallRoute.Shop.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSettings = {
+                            viewModel.playMenuSfx()
+                            navController.navigate(StarfallRoute.Settings.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onHighScores = {
+                            viewModel.playMenuSfx()
+                            navController.navigate(StarfallRoute.HighScores.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(StarfallRoute.Game.route) {
+                    GameScreen(
+                        gameState = gameState,
+                        stardust = saveData.stardust,
+                        threeD = saveData.threeD,
+                        photoSensitivity = saveData.photoSensitivity,
+                        onMoveLeft = { viewModel.movePiece(-1) },
+                        onMoveRight = { viewModel.movePiece(1) },
+                        onSoftDrop = { viewModel.softDrop() },
+                        onHardDrop = { viewModel.hardDrop() },
+                        onRotate = { viewModel.rotatePiece() },
+                        onTogglePause = { viewModel.togglePause() },
+                        onResume = { viewModel.resumeGame() },
+                        onRestart = { viewModel.startGame() },
+                        onExitToMenu = {
+                            viewModel.exitToMenu()
+                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                        },
+                        onSubmitScore = { viewModel.submitHighScore(it) }
+                    )
+                }
+
+                composable(StarfallRoute.Shop.route) {
+                    ShopScreen(
+                        saveData = saveData,
+                        dialogueState = dialogueState,
+                        blurpleFlashToken = blurpleFlashToken,
+                        onBack = {
+                            viewModel.dismissDialogue()
+                            viewModel.playMenuSfx()
+                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                        },
+                        onTapShopkeeper = { viewModel.tapShopkeeper() },
+                        onBuyOrEquipTheme = { viewModel.buyOrEquipTheme(it) },
+                        onToggleDemonMode = { viewModel.toggleDemonMode() },
+                        onDialogueContinue = { viewModel.onDialogueContinue() }
+                    )
+                }
+
+                composable(StarfallRoute.HighScores.route) {
+                    HighScoresScreen(
+                        highscores = saveData.highscores,
+                        onBack = {
+                            viewModel.playMenuSfx()
+                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                        },
+                        onClearScores = { viewModel.clearHighScores() }
+                    )
+                }
+
+                composable(StarfallRoute.Settings.route) {
+                    SettingsScreen(
+                        saveData = saveData,
+                        onBack = {
+                            viewModel.playMenuSfx()
+                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                        },
+                        onMusicToggle = { viewModel.setMusicEnabled(it) },
+                        onSfxToggle = { viewModel.setSfxEnabled(it) },
+                        onMusicVolumeChange = { viewModel.setMusicVolume(it) },
+                        onSfxVolumeChange = { viewModel.setSfxVolume(it) },
+                        onToggleMute = { viewModel.toggleMute() },
+                        onThreeDToggle = { viewModel.setThreeDBlocks(it) },
+                        onPhotoSensitivityToggle = { viewModel.setPhotoSensitivity(it) },
+                        onExportSave = { exportLauncher.launch("STARFALL.sav") },
+                        onImportSave = { importLauncher.launch(arrayOf("*/*")) },
+                        onOpenAchievements = {
+                            viewModel.playMenuSfx()
+                            navController.navigate(StarfallRoute.Achievements.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(StarfallRoute.Achievements.route) {
+                    AchievementsScreen(
+                        unlockedMap = saveData.achievements,
+                        onBack = {
+                            viewModel.playMenuSfx()
+                            navController.popBackStack()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

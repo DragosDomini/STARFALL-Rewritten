@@ -1,0 +1,77 @@
+<resources>
+    <string name="app_name">STARFALL</string>
+    <string name="logo_desc">STARFALL Logo</string>
+    <string name="tagline">DROP THE BLOCKS.\nCLEAR THE LINES.\nSURVIVE THE FALL.</string>
+    <string name="subtitle">A cosmic falling-tetrimino game for mobile.</string>
+
+    <string name="action_play">PLAY</string>
+    <string name="action_shop">COSMIC SHOP</string>
+    <string name="action_settings">SETTINGS</string>
+    <string name="action_highscores">HIGH SCORES</string>
+    <string name="action_achievements">ACHIEVEMENTS</string>
+    <string name="action_back_menu">MAIN MENU</string>
+    <string name="action_back_settings">SETTINGS</string>
+    <string name="action_pause">PAUSE</string>
+    <string name="action_resume">RESUME</string>
+    <string name="action_menu">MENU</string>
+    <string name="action_play_again">PLAY AGAIN</string>
+    <string name="action_enter">ENTER</string>
+    <string name="action_clear_scores">CLEAR HIGH SCORES</string>
+    <string name="action_mute">MUTE</string>
+    <string name="action_unmute">UNMUTE</string>
+    <string name="action_export_save">EXPORT SAVE</string>
+    <string name="action_import_save">IMPORT SAVE</string>
+    <string name="action_cancel">CANCEL</string>
+    <string name="action_clear">CLEAR</string>
+
+    <string name="hud_score">SCORE</string>
+    <string name="hud_level">LEVEL</string>
+    <string name="hud_lines">LINES</string>
+    <string name="hud_combo">COMBO</string>
+    <string name="hud_next">NEXT</string>
+
+    <string name="ctrl_left">LEFT</string>
+    <string name="ctrl_right">RIGHT</string>
+    <string name="ctrl_drop">DROP</string>
+    <string name="ctrl_slow">SLOW</string>
+    <string name="ctrl_rotate">ROTATE</string>
+
+    <string name="paused_title">PAUSED</string>
+    <string name="game_over_title">GAME OVER</string>
+    <string name="game_over_score_label">SCORE</string>
+    <string name="new_high_score">NEW HIGH SCORE</string>
+    <string name="name_entry_hint">Enter up to 8 characters.</string>
+    <string name="name_entry_placeholder">PLAYER</string>
+
+    <string name="highscores_title">HIGH SCORES</string>
+    <string name="highscores_subtitle">The galaxy remembers.</string>
+    <string name="highscores_empty">No scores yet. Someone has to go first.</string>
+    <string name="clear_scores_confirm_title">Clear High Scores?</string>
+    <string name="clear_scores_confirm_body">This will remove all saved leaderboard entries.</string>
+
+    <string name="shop_title">COSMIC SHOP</string>
+    <string name="shop_stardust_label">STARDUST:</string>
+    <string name="shop_credit_prefix">made with love by: </string>
+    <string name="shop_credit_author">CyndyrAeternum</string>
+    <string name="shopkeeper_desc">Cosmic Nekodragon shopkeeper</string>
+    <string name="demon_mode_label">DEMON MODE</string>
+    <string name="demon_unlocked">UNLOCKED</string>
+    <string name="demon_active">ACTIVE</string>
+    <string name="theme_free">FREE</string>
+    <string name="theme_owned">OWNED</string>
+    <string name="theme_equipped">EQUIPPED</string>
+
+    <string name="settings_title">SETTINGS</string>
+    <string name="settings_music">Music</string>
+    <string name="settings_sfx">SFX</string>
+    <string name="settings_music_vol">Music Volume</string>
+    <string name="settings_sfx_vol">SFX Volume</string>
+    <string name="settings_display">DISPLAY</string>
+    <string name="settings_3d_blocks">3D Blocks</string>
+    <string name="settings_photo_sensitivity">Photo Sensitivity Mode</string>
+    <string name="settings_photo_sensitivity_desc">Disables flashing, shaking, and other intense visual effects.</string>
+    <string name="settings_save_data">Save Data</string>
+    <string name="settings_save_data_desc">Export your STARFALL progress to a portable save file, or load one back in.</string>
+
+    <string name="achievements_title">ACHIEVEMENTS</string>
+</resources>

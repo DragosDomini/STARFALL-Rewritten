@@ -1,0 +1,6 @@
+{
+  "name": "STARFALL",
+  "description": "A cosmic falling-tetrimino game with unlockable themes, Stardust currency, Cosmic Shop with the Nekodragon shopkeeper, high scores, achievements, and portable save files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
