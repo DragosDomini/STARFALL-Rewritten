@@ -132,7 +132,8 @@ data class DialogueState(
     val visible: Boolean = false,
     val fullText: String = "",
     val displayedText: String = "",
-    val typing: Boolean = false
+    val typing: Boolean = false,
+    val isSpeaking: Boolean = false
 )
 
 sealed class StarfallRoute(val route: String) {

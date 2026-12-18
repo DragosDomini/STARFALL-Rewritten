@@ -181,10 +181,10 @@ fun GameScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HudStatBox(stringResource(R.string.hud_score), gameState.score.toString(), Modifier.weight(1.2f))
+                HudStatBox(stringResource(R.string.hud_score), gameState.score.toString(), Modifier.weight(1.2f), highlight = gameState.score > 0)
                 HudStatBox(stringResource(R.string.hud_level), gameState.level.toString(), Modifier.weight(0.85f))
                 HudStatBox(stringResource(R.string.hud_lines), gameState.lines.toString(), Modifier.weight(0.85f))
-                HudStatBox(stringResource(R.string.hud_combo), gameState.combo.toString(), Modifier.weight(0.85f))
+                HudStatBox(stringResource(R.string.hud_combo), gameState.combo.toString(), Modifier.weight(0.85f), highlight = gameState.combo > 1)
 
                 // Pause button (48dp+ min target)
                 Box(
@@ -437,31 +437,41 @@ fun GameScreen(
 private fun HudStatBox(
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false
 ) {
+    val borderColor = if (highlight) Color(0xFFB388FF) else Color(0xFF6546AA)
+    val accentBrush = Brush.verticalGradient(
+        listOf(
+            if (highlight) Color(0xFF261448) else Color(0xE6120A28),
+            Color(0xF0080414)
+        )
+    )
+
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xD90E0920))
-            .border(1.dp, Color(0xFF6546AA), RoundedCornerShape(10.dp))
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .shadow(4.dp, RoundedCornerShape(12.dp), spotColor = borderColor.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(12.dp))
+            .background(accentBrush)
+            .border(1.2.dp, borderColor, RoundedCornerShape(12.dp))
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = label,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 9.sp,
-            letterSpacing = 1.sp,
-            color = Color(0xFFA89BC7),
+            letterSpacing = 1.2.sp,
+            color = if (highlight) Color(0xFFCEB5FF) else Color(0xFFA89BC7),
             maxLines = 1
         )
         Text(
             text = value,
             fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = CosmicText,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 15.sp,
+            color = if (highlight) Color(0xFFFFF275) else CosmicText,
             maxLines = 1
         )
     }

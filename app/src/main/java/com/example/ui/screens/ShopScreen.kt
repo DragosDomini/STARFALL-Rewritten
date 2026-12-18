@@ -171,36 +171,15 @@ fun ShopScreen(
                 val isWide = maxWidth >= 680.dp
 
                 val shopkeeperContent: @Composable (Modifier) -> Unit = { mod ->
-                    Box(
+                    com.example.ui.components.ShopkeeperAvatar(
+                        isDemon = isDemon,
+                        showDemonArt = showDemonArt,
+                        isTalking = dialogueState.typing || dialogueState.isSpeaking,
+                        photoSensitivity = saveData.photoSensitivity,
+                        onTap = onTapShopkeeper,
+                        heightDp = if (isWide) 390 else 280,
                         modifier = mod
-                            .testTag("shopkeeper_button")
-                            .clip(RoundedCornerShape(22.dp))
-                            .border(
-                                width = 1.dp,
-                                color = if (showDemonArt) ShopDemonBorder.copy(alpha = 0.7f) else Color(0x557657C9),
-                                shape = RoundedCornerShape(22.dp)
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = if (showDemonArt) ShopDemonBorder else CosmicBorder),
-                                onClick = onTapShopkeeper
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(
-                                id = if (showDemonArt) R.drawable.img_shopkeeper_demon
-                                else R.drawable.img_shopkeeper_normal
-                            ),
-                            contentDescription = stringResource(R.string.shopkeeper_desc),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(if (isWide) 390.dp else 280.dp)
-                                .offset { IntOffset(0, bobY.dp.toPx().roundToInt()) }
-                                .scale(if (dialogueState.typing && !saveData.photoSensitivity) 1.02f else 1f)
-                        )
-                    }
+                    )
                 }
 
                 val standContent: @Composable (Modifier) -> Unit = { mod ->
@@ -419,14 +398,23 @@ private fun ThemeShopButton(
     modifier: Modifier = Modifier
 ) {
     val subtitle = when {
-        equipped -> stringResource(R.string.theme_equipped)
-        owned -> stringResource(R.string.theme_owned)
-        option.cost == 0 -> stringResource(R.string.theme_free)
-        else -> "${option.cost} *"
+        equipped -> "EQUIPPED"
+        owned -> "OWNED"
+        option.cost == 0 -> "FREE"
+        else -> "${option.cost} STARDUST"
     }
+
+    val themeColor = when (option) {
+        StarfallThemeOption.Classic -> Color(0xFF8840EB)
+        StarfallThemeOption.Nebula -> Color(0xFFC840EB)
+        StarfallThemeOption.Supernova -> Color(0xFFFF5277)
+        StarfallThemeOption.Void -> Color(0xFF6B1D99)
+        StarfallThemeOption.Starlight -> Color(0xFF38B8FF)
+    }
+
     CosmicButton(
         text = option.displayName,
-        subtitle = if (!owned && option.cost > 0) "${option.cost} STARDUST" else subtitle,
+        subtitle = subtitle,
         style = if (equipped) CosmicButtonStyle.Primary else CosmicButtonStyle.Secondary,
         onClick = onClick,
         testTag = "shop_theme_${option.id.lowercase()}",

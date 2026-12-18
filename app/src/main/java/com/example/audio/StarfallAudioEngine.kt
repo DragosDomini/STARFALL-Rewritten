@@ -46,8 +46,6 @@ class StarfallAudioEngine(private val context: Context) {
     private var reversedPauseSampleRate: Int = 44100
     private var reversedPauseChannels: Int = 1
 
-    private var activeVoiceTrack: AudioTrack? = null
-
     private var musicEnabled = true
     private var sfxEnabled = true
     private var muted = false
@@ -62,7 +60,7 @@ class StarfallAudioEngine(private val context: Context) {
             .build()
 
         soundPool = SoundPool.Builder()
-            .setMaxStreams(8)
+            .setMaxStreams(16)
             .setAudioAttributes(attrs)
             .build()
 
@@ -102,89 +100,33 @@ class StarfallAudioEngine(private val context: Context) {
         soundPool.play(id, sfxVolume, sfxVolume, 1, 0, 1f)
     }
 
+    private var activeVoiceStreamId: Int? = null
+
     fun playShopkeeperVoice(type: SfxType, isDemon: Boolean) {
         if (!sfxEnabled || muted || sfxVolume <= 0f) return
 
-        // Immediately cut off any currently playing shopkeeper voice on every click
-        runCatching {
-            activeVoiceTrack?.stop()
-            activeVoiceTrack?.release()
-            activeVoiceTrack = null
+        // Instantly cut off any currently playing voice line on repeated clicks
+        activeVoiceStreamId?.let { streamId ->
+            runCatching { soundPool.stop(streamId) }
+        }
+        activeVoiceStreamId = null
+
+        val soundId = soundIds[type] ?: return
+        // Rate: 0.62f pitches down into a deep monstrous demonic voice; 1.0f is normal
+        val rate = if (isDemon) 0.62f else 1.0f
+        val vol = sfxVolume.coerceIn(0.1f, 1f)
+
+        // Highest priority (10) so it is never evicted by normal game sfx
+        val streamId = soundPool.play(soundId, vol, vol, 10, 0, rate)
+        if (streamId != 0) {
+            activeVoiceStreamId = streamId
         }
 
-        val resId = type.resId
-        val vol = sfxVolume
-
-        thread(isDaemon = true, name = "starfall-shopkeeper-voice") {
-            runCatching {
-                val bytes = context.resources.openRawResource(resId).use { it.readBytes() }
-                if (bytes.size < 44) return@runCatching
-                val header = ByteBuffer.wrap(bytes, 0, bytes.size).order(ByteOrder.LITTLE_ENDIAN)
-                val channels = header.getShort(22).toInt().coerceAtLeast(1)
-                val sampleRate = header.getInt(24).coerceAtLeast(8000)
-                val bitsPerSample = header.getShort(34).toInt()
-                if (bitsPerSample != 16) return@runCatching
-
-                var pos = 12
-                var dataStart = -1
-                var dataSize = 0
-                while (pos + 8 <= bytes.size) {
-                    val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
-                    val chunkSize = header.getInt(pos + 4)
-                    if (chunkId == "data") {
-                        dataStart = pos + 8
-                        dataSize = chunkSize.coerceAtMost(bytes.size - dataStart)
-                        break
-                    }
-                    pos += 8 + chunkSize
-                }
-                if (dataStart < 0 || dataSize <= 0) return@runCatching
-
-                val sampleCount = dataSize / 2
-                val samples = ShortArray(sampleCount)
-                val dataBuf = ByteBuffer.wrap(bytes, dataStart, dataSize).order(ByteOrder.LITTLE_ENDIAN)
-                dataBuf.asShortBuffer().get(samples)
-
-                val effectiveSampleRate = if (isDemon) {
-                    // Pitch shift down for demon mode (deeper monster pitch)
-                    (sampleRate * 0.68f).toInt()
-                } else {
-                    sampleRate
-                }
-
-                val channelConfig = if (channels >= 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-                val byteCount = samples.size * 2
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(effectiveSampleRate)
-                            .setChannelMask(channelConfig)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(byteCount)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                track.write(samples, 0, samples.size)
-                track.setVolume(vol)
-                activeVoiceTrack = track
-                track.play()
-
-                val durationMs = ((samples.size.toDouble() / channels) / sampleRate * 1000.0).toLong()
-                Thread.sleep((durationMs + 100L).coerceAtMost(4000L))
-
-                if (activeVoiceTrack === track) {
-                    track.stop()
-                    track.release()
-                    activeVoiceTrack = null
-                }
+        // If in demon form, add subtle eerie demon resonance
+        if (isDemon) {
+            val laughId = soundIds[SfxType.DEMON_LAUGH]
+            if (laughId != null) {
+                soundPool.play(laughId, vol * 0.4f, vol * 0.4f, 5, 0, 0.75f)
             }
         }
     }

@@ -7,6 +7,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,12 +131,54 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
             NavHost(
                 navController = navController,
                 startDestination = StarfallRoute.Menu.route,
+                enterTransition = {
+                    if (saveData.photoSensitivity) {
+                        fadeIn(tween(200))
+                    } else {
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                        ) + fadeIn(tween(280))
+                    }
+                },
+                exitTransition = {
+                    if (saveData.photoSensitivity) {
+                        fadeOut(tween(180))
+                    } else {
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(240))
+                    }
+                },
+                popEnterTransition = {
+                    if (saveData.photoSensitivity) {
+                        fadeIn(tween(200))
+                    } else {
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                        ) + fadeIn(tween(280))
+                    }
+                },
+                popExitTransition = {
+                    if (saveData.photoSensitivity) {
+                        fadeOut(tween(180))
+                    } else {
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(240))
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
                 composable(StarfallRoute.Menu.route) {
                     MainMenuScreen(
+                        highScore = saveData.highscores.firstOrNull()?.score ?: 0,
+                        stardust = saveData.stardust,
                         onPlay = {
                             viewModel.startGame()
                             navController.navigate(StarfallRoute.Game.route) {

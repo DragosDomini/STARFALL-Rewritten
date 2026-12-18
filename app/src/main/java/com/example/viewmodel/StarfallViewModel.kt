@@ -453,7 +453,18 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        val pool = if (currentClicks >= 25) peevedDialogue else normalDialogue
+        val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
+        val pool = when {
+            isDemon -> listOf(
+                "* The shopkeeper's eyes burn with crimson fire.\n\n\"...you did this.\"",
+                "* A terrifying low vibration echoes through the counter.\n\n\"Fine. Let us see how well you do now.\"",
+                "* Demonic shadows coil around the shopkeeper.\n\n\"I am still here.\"",
+                "* An ominous guttural growl.\n\n\"...again?\"",
+                "* The shopkeeper's visage shifts into darkness.\n\n\"You could actually buy something.\""
+            )
+            currentClicks >= 25 -> peevedDialogue
+            else -> normalDialogue
+        }
         say(pool.random())
     }
 
@@ -513,8 +524,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"")
     }
 
-    private fun playVoiceLineForText(text: String) {
-        val sfx = when {
+    private fun getVoiceLineForText(text: String): SfxType? {
+        return when {
             text.contains("Welcome.") -> SfxType.VOICE_WELCOME
             text.contains("Take your time.") -> SfxType.VOICE_TAKE_YOUR_TIME
             text.contains("See anything you like?") -> SfxType.VOICE_SEE_ANYTHING
@@ -530,31 +541,65 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             text.contains("Fine. Let us see") -> SfxType.VOICE_LETS_SEE
             else -> null
         }
+    }
+
+    private fun getVoiceDurationMs(sfx: SfxType?, isDemon: Boolean): Long {
+        val baseMs = when (sfx) {
+            SfxType.VOICE_ACTUALLY_BUY -> 7830L
+            SfxType.VOICE_MMMM_RICHER -> 6250L
+            SfxType.VOICE_STILL_HERE -> 5340L
+            SfxType.VOICE_LETS_SEE -> 5170L
+            SfxType.VOICE_NOT_ENOUGH -> 3480L
+            SfxType.VOICE_LITTLE_SHORT -> 3100L
+            SfxType.VOICE_ALREADY_YOURS -> 2930L
+            SfxType.VOICE_PLEASURE -> 2900L
+            SfxType.VOICE_YOU_DID_THIS -> 2880L
+            SfxType.VOICE_AGAIN -> 2760L
+            SfxType.VOICE_SEE_ANYTHING -> 2540L
+            SfxType.VOICE_TAKE_YOUR_TIME -> 2220L
+            SfxType.VOICE_WELCOME -> 1280L
+            else -> 1200L
+        }
+        return if (isDemon) (baseMs / 0.62f).toLong() else baseMs
+    }
+
+    private fun say(text: String) {
+        dialogueJob?.cancel()
         val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
+        val sfx = getVoiceLineForText(text)
+        val speechDurationMs = getVoiceDurationMs(sfx, isDemon)
+
+        _dialogueState.value = DialogueState(
+            visible = true,
+            fullText = text,
+            displayedText = "",
+            typing = true,
+            isSpeaking = true
+        )
+
         if (sfx != null) {
             audio.playShopkeeperVoice(sfx, isDemon)
         } else {
             audio.playSfx(SfxType.DIALOGUE)
         }
-    }
 
-    private fun say(text: String) {
-        dialogueJob?.cancel()
-        _dialogueState.value = DialogueState(
-            visible = true,
-            fullText = text,
-            displayedText = "",
-            typing = true
-        )
-        playVoiceLineForText(text)
         dialogueJob = viewModelScope.launch {
+            val startTime = System.currentTimeMillis()
             val sb = StringBuilder(text.length)
             for (i in text.indices) {
                 sb.append(text[i])
                 _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                delay(18L)
+                delay(20L)
             }
             _dialogueState.update { it.copy(typing = false) }
+
+            // Continue talking animation for the entire duration of the voice line
+            val elapsed = System.currentTimeMillis() - startTime
+            val remaining = speechDurationMs - elapsed
+            if (remaining > 0L) {
+                delay(remaining)
+            }
+            _dialogueState.update { it.copy(isSpeaking = false) }
         }
     }
 
@@ -562,16 +607,16 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val d = _dialogueState.value
         if (d.typing) {
             // Fast-finish typing on tap for responsive mobile UX
-            dialogueJob?.cancel()
             _dialogueState.update { it.copy(displayedText = d.fullText, typing = false) }
         } else {
-            _dialogueState.value = DialogueState(visible = false)
+            dialogueJob?.cancel()
+            _dialogueState.value = DialogueState(visible = false, isSpeaking = false)
         }
     }
 
     fun dismissDialogue() {
         dialogueJob?.cancel()
-        _dialogueState.value = DialogueState(visible = false)
+        _dialogueState.value = DialogueState(visible = false, isSpeaking = false)
     }
 
     // =========================================================
