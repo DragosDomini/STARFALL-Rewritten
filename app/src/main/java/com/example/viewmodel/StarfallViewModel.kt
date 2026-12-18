@@ -513,6 +513,31 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"")
     }
 
+    private fun playVoiceLineForText(text: String) {
+        val sfx = when {
+            text.contains("Welcome.") -> SfxType.VOICE_WELCOME
+            text.contains("Take your time.") -> SfxType.VOICE_TAKE_YOUR_TIME
+            text.contains("See anything you like?") -> SfxType.VOICE_SEE_ANYTHING
+            text.contains("Pleasure doing business.") -> SfxType.VOICE_PLEASURE
+            text.contains("Already yours.") -> SfxType.VOICE_ALREADY_YOURS
+            text.contains("...again?") -> SfxType.VOICE_AGAIN
+            text.contains("I am still here.") -> SfxType.VOICE_STILL_HERE
+            text.contains("You could actually buy something.") -> SfxType.VOICE_ACTUALLY_BUY
+            text.contains("mmmmm richer") || text.contains("don't give credit") -> SfxType.VOICE_MMMM_RICHER
+            text.contains("little short") -> SfxType.VOICE_LITTLE_SHORT
+            text.contains("enough Stardust") -> SfxType.VOICE_NOT_ENOUGH
+            text.contains("you did this") -> SfxType.VOICE_YOU_DID_THIS
+            text.contains("Fine. Let us see") -> SfxType.VOICE_LETS_SEE
+            else -> null
+        }
+        val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
+        if (sfx != null) {
+            audio.playShopkeeperVoice(sfx, isDemon)
+        } else {
+            audio.playSfx(SfxType.DIALOGUE)
+        }
+    }
+
     private fun say(text: String) {
         dialogueJob?.cancel()
         _dialogueState.value = DialogueState(
@@ -521,14 +546,12 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             displayedText = "",
             typing = true
         )
+        playVoiceLineForText(text)
         dialogueJob = viewModelScope.launch {
             val sb = StringBuilder(text.length)
             for (i in text.indices) {
                 sb.append(text[i])
                 _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                if ((i + 1) % 4 == 0) {
-                    audio.playSfx(SfxType.DIALOGUE)
-                }
                 delay(18L)
             }
             _dialogueState.update { it.copy(typing = false) }

@@ -37,7 +37,7 @@ fun StarfieldBackground(
 ) {
     val stars = remember {
         val rng = Random(42)
-        List(90) {
+        List(45) {
             StarParticle(
                 xFrac = rng.nextFloat(),
                 dxFrac = (rng.nextFloat() * 0.18f) - 0.09f,

@@ -20,7 +20,20 @@ enum class SfxType(val resId: Int) {
     PAUSE(R.raw.sfx_pause),
     GAME_OVER(R.raw.sfx_game_over),
     DIALOGUE(R.raw.sfx_dialogue),
-    DEMON_LAUGH(R.raw.sfx_demon_laugh)
+    DEMON_LAUGH(R.raw.sfx_demon_laugh),
+    VOICE_WELCOME(R.raw.sfx_voice_welcome),
+    VOICE_TAKE_YOUR_TIME(R.raw.sfx_voice_take_your_time),
+    VOICE_SEE_ANYTHING(R.raw.sfx_voice_see_anything),
+    VOICE_PLEASURE(R.raw.sfx_voice_pleasure),
+    VOICE_ALREADY_YOURS(R.raw.sfx_voice_already_yours),
+    VOICE_AGAIN(R.raw.sfx_voice_again),
+    VOICE_STILL_HERE(R.raw.sfx_voice_still_here),
+    VOICE_ACTUALLY_BUY(R.raw.sfx_voice_actually_buy),
+    VOICE_MMMM_RICHER(R.raw.sfx_voice_mmmm_richer),
+    VOICE_LITTLE_SHORT(R.raw.sfx_voice_little_short),
+    VOICE_NOT_ENOUGH(R.raw.sfx_voice_not_enough_stardust),
+    VOICE_YOU_DID_THIS(R.raw.sfx_voice_you_did_this),
+    VOICE_LETS_SEE(R.raw.sfx_voice_lets_see)
 }
 
 class StarfallAudioEngine(private val context: Context) {
@@ -32,6 +45,8 @@ class StarfallAudioEngine(private val context: Context) {
     private var reversedPauseSamples: ShortArray? = null
     private var reversedPauseSampleRate: Int = 44100
     private var reversedPauseChannels: Int = 1
+
+    private var activeVoiceTrack: AudioTrack? = null
 
     private var musicEnabled = true
     private var sfxEnabled = true
@@ -85,6 +100,93 @@ class StarfallAudioEngine(private val context: Context) {
         if (!sfxEnabled || muted || sfxVolume <= 0f) return
         val id = soundIds[type] ?: return
         soundPool.play(id, sfxVolume, sfxVolume, 1, 0, 1f)
+    }
+
+    fun playShopkeeperVoice(type: SfxType, isDemon: Boolean) {
+        if (!sfxEnabled || muted || sfxVolume <= 0f) return
+
+        // Immediately cut off any currently playing shopkeeper voice on every click
+        runCatching {
+            activeVoiceTrack?.stop()
+            activeVoiceTrack?.release()
+            activeVoiceTrack = null
+        }
+
+        val resId = type.resId
+        val vol = sfxVolume
+
+        thread(isDaemon = true, name = "starfall-shopkeeper-voice") {
+            runCatching {
+                val bytes = context.resources.openRawResource(resId).use { it.readBytes() }
+                if (bytes.size < 44) return@runCatching
+                val header = ByteBuffer.wrap(bytes, 0, bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+                val channels = header.getShort(22).toInt().coerceAtLeast(1)
+                val sampleRate = header.getInt(24).coerceAtLeast(8000)
+                val bitsPerSample = header.getShort(34).toInt()
+                if (bitsPerSample != 16) return@runCatching
+
+                var pos = 12
+                var dataStart = -1
+                var dataSize = 0
+                while (pos + 8 <= bytes.size) {
+                    val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+                    val chunkSize = header.getInt(pos + 4)
+                    if (chunkId == "data") {
+                        dataStart = pos + 8
+                        dataSize = chunkSize.coerceAtMost(bytes.size - dataStart)
+                        break
+                    }
+                    pos += 8 + chunkSize
+                }
+                if (dataStart < 0 || dataSize <= 0) return@runCatching
+
+                val sampleCount = dataSize / 2
+                val samples = ShortArray(sampleCount)
+                val dataBuf = ByteBuffer.wrap(bytes, dataStart, dataSize).order(ByteOrder.LITTLE_ENDIAN)
+                dataBuf.asShortBuffer().get(samples)
+
+                val effectiveSampleRate = if (isDemon) {
+                    // Pitch shift down for demon mode (deeper monster pitch)
+                    (sampleRate * 0.68f).toInt()
+                } else {
+                    sampleRate
+                }
+
+                val channelConfig = if (channels >= 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+                val byteCount = samples.size * 2
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(effectiveSampleRate)
+                            .setChannelMask(channelConfig)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(byteCount)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                track.write(samples, 0, samples.size)
+                track.setVolume(vol)
+                activeVoiceTrack = track
+                track.play()
+
+                val durationMs = ((samples.size.toDouble() / channels) / sampleRate * 1000.0).toLong()
+                Thread.sleep((durationMs + 100L).coerceAtMost(4000L))
+
+                if (activeVoiceTrack === track) {
+                    track.stop()
+                    track.release()
+                    activeVoiceTrack = null
+                }
+            }
+        }
     }
 
     fun playReversedUnpause() {
@@ -207,7 +309,6 @@ class StarfallAudioEngine(private val context: Context) {
                 val bitsPerSample = header.getShort(34).toInt()
                 if (bitsPerSample != 16) return@runCatching
 
-                // Locate "data" subchunk safely
                 var pos = 12
                 var dataStart = -1
                 var dataSize = 0
@@ -229,7 +330,6 @@ class StarfallAudioEngine(private val context: Context) {
                 val dataBuf = ByteBuffer.wrap(bytes, dataStart, dataSize).order(ByteOrder.LITTLE_ENDIAN)
                 dataBuf.asShortBuffer().get(original)
 
-                // Reverse by frame so stereo channels stay intact
                 val reversed = ShortArray(sampleCount)
                 for (f in 0 until frameCount) {
                     val srcFrame = (frameCount - 1 - f) * channels

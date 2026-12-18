@@ -116,12 +116,6 @@ fun ShopScreen(
 
     // Subtle demon shake & talking bob
     val infinite = rememberInfiniteTransition(label = "shop_fx")
-    val shakeTick by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(tween(120, easing = LinearEasing), RepeatMode.Restart),
-        label = "demon_shake"
-    )
     val talkBob by infinite.animateFloat(
         initialValue = 0f,
         targetValue = -6f,
@@ -129,12 +123,6 @@ fun ShopScreen(
         label = "talk_bob"
     )
 
-    val shakeX = if (showDemonArt && !saveData.photoSensitivity) {
-        when (shakeTick.toInt() % 4) { 0 -> -2; 1 -> 2; 2 -> 1; else -> -2 }
-    } else 0
-    val shakeY = if (showDemonArt && !saveData.photoSensitivity) {
-        when (shakeTick.toInt() % 4) { 0 -> 2; 1 -> -1; 2 -> 2; else -> -2 }
-    } else 0
     val bobY = if (dialogueState.typing && !saveData.photoSensitivity) talkBob else 0f
 
     val sceneBrush = when {
@@ -169,7 +157,6 @@ fun ShopScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 980.dp)
-                    .offset { IntOffset(shakeX.dp.toPx().roundToInt(), shakeY.dp.toPx().roundToInt()) }
                     .shadow(
                         elevation = if (showDemonArt && !saveData.photoSensitivity) 24.dp else 16.dp,
                         shape = RoundedCornerShape(28.dp),
