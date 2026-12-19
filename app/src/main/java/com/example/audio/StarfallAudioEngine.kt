@@ -100,33 +100,206 @@ class StarfallAudioEngine(private val context: Context) {
         soundPool.play(id, sfxVolume, sfxVolume, 1, 0, 1f)
     }
 
-    private var activeVoiceStreamId: Int? = null
+    private data class DecodedVoice(
+        val samples: ShortArray,
+        val sampleRate: Int,
+        val channels: Int,
+        val envelope: FloatArray,
+        val windowFrames: Int
+    )
 
-    fun playShopkeeperVoice(type: SfxType, isDemon: Boolean) {
-        if (!sfxEnabled || muted || sfxVolume <= 0f) return
+    private val voiceCache = java.util.concurrent.ConcurrentHashMap<SfxType, DecodedVoice>()
+    private val voiceGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile
+    private var activeVoiceTrack: AudioTrack? = null
 
-        // Instantly cut off any currently playing voice line on repeated clicks
-        activeVoiceStreamId?.let { streamId ->
-            runCatching { soundPool.stop(streamId) }
+    private val _voiceAmplitude = kotlinx.coroutines.flow.MutableStateFlow(0f)
+    val voiceAmplitude: kotlinx.coroutines.flow.StateFlow<Float> = _voiceAmplitude
+
+    private val _isVoicePlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isVoicePlaying: kotlinx.coroutines.flow.StateFlow<Boolean> = _isVoicePlaying
+
+    fun stopShopkeeperVoice() {
+        voiceGeneration.incrementAndGet()
+        val prev = activeVoiceTrack
+        activeVoiceTrack = null
+        if (prev != null) {
+            runCatching { prev.pause() }
+            runCatching { prev.flush() }
+            runCatching { prev.stop() }
+            runCatching { prev.release() }
         }
-        activeVoiceStreamId = null
+        _voiceAmplitude.value = 0f
+        _isVoicePlaying.value = false
+    }
 
-        val soundId = soundIds[type] ?: return
-        // Rate: 0.62f pitches down into a deep monstrous demonic voice; 1.0f is normal
-        val rate = if (isDemon) 0.62f else 1.0f
-        val vol = sfxVolume.coerceIn(0.1f, 1f)
+    private fun decodeVoiceWav(type: SfxType): DecodedVoice? {
+        voiceCache[type]?.let { return it }
+        return runCatching {
+            val bytes = context.resources.openRawResource(type.resId).use { it.readBytes() }
+            if (bytes.size < 44) return null
+            val header = ByteBuffer.wrap(bytes, 0, bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+            val channels = header.getShort(22).toInt().coerceAtLeast(1)
+            val sampleRate = header.getInt(24).coerceAtLeast(8000)
+            val bitsPerSample = header.getShort(34).toInt()
+            if (bitsPerSample != 16) return null
 
-        // Highest priority (10) so it is never evicted by normal game sfx
-        val streamId = soundPool.play(soundId, vol, vol, 10, 0, rate)
-        if (streamId != 0) {
-            activeVoiceStreamId = streamId
+            var pos = 12
+            var dataStart = -1
+            var dataSize = 0
+            while (pos + 8 <= bytes.size) {
+                val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+                val chunkSize = header.getInt(pos + 4)
+                if (chunkSize < 0) break
+                if (chunkId == "data") {
+                    dataStart = pos + 8
+                    dataSize = chunkSize.coerceAtMost(bytes.size - dataStart)
+                    break
+                }
+                pos += 8 + chunkSize
+            }
+            if (dataStart < 0 || dataSize <= 0) return null
+
+            val sampleCount = dataSize / 2
+            val samples = ShortArray(sampleCount)
+            ByteBuffer.wrap(bytes, dataStart, dataSize).order(ByteOrder.LITTLE_ENDIAN)
+                .asShortBuffer()
+                .get(samples)
+
+            val totalFrames = sampleCount / channels
+            val windowFrames = (sampleRate * 0.020).toInt().coerceAtLeast(1) // 20ms RMS windows
+            val numWindows = ((totalFrames + windowFrames - 1) / windowFrames).coerceAtLeast(1)
+            val rawRms = FloatArray(numWindows)
+            var peakRms = 1f
+
+            for (w in 0 until numWindows) {
+                val startFrame = w * windowFrames
+                val endFrame = minOf(totalFrames, startFrame + windowFrames)
+                var sumSq = 0.0
+                var count = 0
+                var f = startFrame
+                while (f < endFrame) {
+                    val s = samples[f * channels].toDouble()
+                    sumSq += s * s
+                    count++
+                    f++
+                }
+                val rms = if (count > 0) kotlin.math.sqrt(sumSq / count).toFloat() else 0f
+                rawRms[w] = rms
+                if (rms > peakRms) peakRms = rms
+            }
+
+            // Normalize with a noise gate so silent gaps cleanly close the mouth
+            val envelope = FloatArray(numWindows) { i ->
+                val norm = (rawRms[i] / peakRms).coerceIn(0f, 1f)
+                if (norm < 0.11f) {
+                    0f
+                } else {
+                    val gated = ((norm - 0.11f) / 0.89f).coerceIn(0f, 1f)
+                    kotlin.math.sqrt(gated).coerceIn(0f, 1f)
+                }
+            }
+
+            DecodedVoice(
+                samples = samples,
+                sampleRate = sampleRate,
+                channels = channels,
+                envelope = envelope,
+                windowFrames = windowFrames
+            ).also { voiceCache[type] = it }
+        }.getOrNull()
+    }
+
+    fun playShopkeeperVoice(type: SfxType, isDemon: Boolean, onFinished: (() -> Unit)? = null) {
+        stopShopkeeperVoice()
+        if (!sfxEnabled || muted || sfxVolume <= 0f) {
+            onFinished?.invoke()
+            return
         }
 
-        // If in demon form, add subtle eerie demon resonance
-        if (isDemon) {
-            val laughId = soundIds[SfxType.DEMON_LAUGH]
-            if (laughId != null) {
-                soundPool.play(laughId, vol * 0.4f, vol * 0.4f, 5, 0, 0.75f)
+        val myGen = voiceGeneration.get()
+        val vol = sfxVolume.coerceIn(0.05f, 1f)
+
+        thread(isDaemon = true, name = "starfall-shopkeeper-voice") {
+            var track: AudioTrack? = null
+            try {
+                val voice = decodeVoiceWav(type) ?: return@thread
+                if (voiceGeneration.get() != myGen) return@thread
+
+                val totalFrames = voice.samples.size / voice.channels
+                val effectiveSampleRate = if (isDemon) {
+                    (voice.sampleRate * 0.62f).toInt().coerceAtLeast(8000)
+                } else {
+                    voice.sampleRate
+                }
+                val channelConfig = if (voice.channels >= 2) {
+                    AudioFormat.CHANNEL_OUT_STEREO
+                } else {
+                    AudioFormat.CHANNEL_OUT_MONO
+                }
+                val byteCount = voice.samples.size * 2
+
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(effectiveSampleRate)
+                            .setChannelMask(channelConfig)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(byteCount)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                val written = track.write(voice.samples, 0, voice.samples.size)
+                if (written <= 0 || voiceGeneration.get() != myGen) return@thread
+
+                track.setVolume(vol)
+                activeVoiceTrack = track
+                _isVoicePlaying.value = true
+                _voiceAmplitude.value = 0f
+                val startMs = System.currentTimeMillis()
+                val totalDurationMs = (totalFrames.toDouble() / effectiveSampleRate * 1000.0).toLong()
+                track.play()
+
+                while (voiceGeneration.get() == myGen) {
+                    val elapsedMs = System.currentTimeMillis() - startMs
+                    val headFrames = runCatching { track.playbackHeadPosition.coerceAtLeast(0) }.getOrDefault(0)
+                    val fallbackFrames = (elapsedMs / 1000.0 * effectiveSampleRate).toLong()
+                    // Prefer real AudioTrack playback head; fall back smoothly if virtual sink reports 0
+                    val currentFrame = if (headFrames > 0) headFrames.toLong() else fallbackFrames
+
+                    if (currentFrame >= totalFrames || elapsedMs >= totalDurationMs + 500L) {
+                        break
+                    }
+
+                    val envIdx = (currentFrame / voice.windowFrames).toInt()
+                        .coerceIn(0, voice.envelope.lastIndex)
+                    _voiceAmplitude.value = voice.envelope[envIdx]
+
+                    Thread.sleep(20L)
+                }
+            } catch (_: Throwable) {
+                // Keep playback safe across device audio quirks
+            } finally {
+                if (track != null) {
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                    if (activeVoiceTrack === track) {
+                        activeVoiceTrack = null
+                    }
+                }
+                if (voiceGeneration.get() == myGen) {
+                    _voiceAmplitude.value = 0f
+                    _isVoicePlaying.value = false
+                    onFinished?.invoke()
+                }
             }
         }
     }
@@ -288,6 +461,7 @@ class StarfallAudioEngine(private val context: Context) {
     }
 
     fun release() {
+        stopShopkeeperVoice()
         runCatching { soundPool.release() }
         runCatching { musicPlayer?.release() }
         runCatching { gameEndPlayer?.release() }

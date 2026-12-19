@@ -76,6 +76,16 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             _saveState.value = loaded
             syncAudioSettings(loaded)
         }
+        viewModelScope.launch {
+            audio.voiceAmplitude.collect { amp ->
+                _dialogueState.update { it.copy(voiceAmplitude = amp) }
+            }
+        }
+        viewModelScope.launch {
+            audio.isVoicePlaying.collect { playing ->
+                _dialogueState.update { it.copy(isSpeaking = playing) }
+            }
+        }
     }
 
     private fun syncAudioSettings(save: SaveData) {
@@ -524,6 +534,34 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"")
     }
 
+    private data class DialogueSegment(
+        val text: String,
+        val isSpoken: Boolean
+    )
+
+    private fun parseDialogueSegments(text: String): List<DialogueSegment> {
+        val segments = mutableListOf<DialogueSegment>()
+        var idx = 0
+        while (idx < text.length) {
+            val openQuote = text.indexOf('"', idx)
+            if (openQuote == -1) {
+                segments.add(DialogueSegment(text.substring(idx), isSpoken = false))
+                break
+            }
+            if (openQuote > idx) {
+                segments.add(DialogueSegment(text.substring(idx, openQuote), isSpoken = false))
+            }
+            val closeQuote = text.indexOf('"', openQuote + 1)
+            if (closeQuote == -1) {
+                segments.add(DialogueSegment(text.substring(openQuote), isSpoken = true))
+                break
+            }
+            segments.add(DialogueSegment(text.substring(openQuote, closeQuote + 1), isSpoken = true))
+            idx = closeQuote + 1
+        }
+        return segments
+    }
+
     private fun getVoiceLineForText(text: String): SfxType? {
         return when {
             text.contains("Welcome.") -> SfxType.VOICE_WELCOME
@@ -543,80 +581,94 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun getVoiceDurationMs(sfx: SfxType?, isDemon: Boolean): Long {
-        val baseMs = when (sfx) {
-            SfxType.VOICE_ACTUALLY_BUY -> 7830L
-            SfxType.VOICE_MMMM_RICHER -> 6250L
-            SfxType.VOICE_STILL_HERE -> 5340L
-            SfxType.VOICE_LETS_SEE -> 5170L
-            SfxType.VOICE_NOT_ENOUGH -> 3480L
-            SfxType.VOICE_LITTLE_SHORT -> 3100L
-            SfxType.VOICE_ALREADY_YOURS -> 2930L
-            SfxType.VOICE_PLEASURE -> 2900L
-            SfxType.VOICE_YOU_DID_THIS -> 2880L
-            SfxType.VOICE_AGAIN -> 2760L
-            SfxType.VOICE_SEE_ANYTHING -> 2540L
-            SfxType.VOICE_TAKE_YOUR_TIME -> 2220L
-            SfxType.VOICE_WELCOME -> 1280L
-            else -> 1200L
-        }
-        return if (isDemon) (baseMs / 0.62f).toLong() else baseMs
-    }
+    @Volatile
+    private var voiceStartedForCurrentDialogue = false
 
     private fun say(text: String) {
         dialogueJob?.cancel()
+        // Immediately cut off any currently playing voice line on every click
+        audio.stopShopkeeperVoice()
+        voiceStartedForCurrentDialogue = false
+
         val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
-        val sfx = getVoiceLineForText(text)
-        val speechDurationMs = getVoiceDurationMs(sfx, isDemon)
+        val segments = parseDialogueSegments(text)
 
         _dialogueState.value = DialogueState(
             visible = true,
             fullText = text,
             displayedText = "",
             typing = true,
-            isSpeaking = true
+            isSpeaking = false,
+            voiceAmplitude = 0f
         )
 
-        if (sfx != null) {
-            audio.playShopkeeperVoice(sfx, isDemon)
-        } else {
-            audio.playSfx(SfxType.DIALOGUE)
-        }
-
         dialogueJob = viewModelScope.launch {
-            val startTime = System.currentTimeMillis()
             val sb = StringBuilder(text.length)
-            for (i in text.indices) {
-                sb.append(text[i])
-                _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                delay(20L)
+            for (seg in segments) {
+                if (seg.isSpoken) {
+                    val sfx = getVoiceLineForText(seg.text)
+                    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    if (sfx != null) {
+                        voiceStartedForCurrentDialogue = true
+                        audio.playShopkeeperVoice(sfx, isDemon) {
+                            done.complete(Unit)
+                        }
+                    } else {
+                        done.complete(Unit)
+                    }
+
+                    // Type the quoted spoken line while the voice plays
+                    for (ch in seg.text) {
+                        sb.append(ch)
+                        _dialogueState.update { it.copy(displayedText = sb.toString()) }
+                        delay(20L)
+                    }
+
+                    // If there are more segments after this quote (e.g. demon unlock 2-part line),
+                    // wait for the current voice clip to finish before moving to the next narration
+                    if (seg !== segments.last()) {
+                        done.await()
+                        delay(160L)
+                    }
+                } else {
+                    // Narration (* lines): strictly silent, mouth closed, no voice audio
+                    for (ch in seg.text) {
+                        sb.append(ch)
+                        _dialogueState.update { it.copy(displayedText = sb.toString()) }
+                        delay(18L)
+                    }
+                }
             }
             _dialogueState.update { it.copy(typing = false) }
-
-            // Continue talking animation for the entire duration of the voice line
-            val elapsed = System.currentTimeMillis() - startTime
-            val remaining = speechDurationMs - elapsed
-            if (remaining > 0L) {
-                delay(remaining)
-            }
-            _dialogueState.update { it.copy(isSpeaking = false) }
         }
     }
 
     fun onDialogueContinue() {
         val d = _dialogueState.value
         if (d.typing) {
-            // Fast-finish typing on tap for responsive mobile UX
+            // Fast-finish typing on tap; if narration was skipped before speech began, start the voice now
+            val shouldStartVoice = !voiceStartedForCurrentDialogue
+            dialogueJob?.cancel()
             _dialogueState.update { it.copy(displayedText = d.fullText, typing = false) }
+            if (shouldStartVoice) {
+                val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
+                val sfx = getVoiceLineForText(d.fullText)
+                if (sfx != null) {
+                    voiceStartedForCurrentDialogue = true
+                    audio.playShopkeeperVoice(sfx, isDemon)
+                }
+            }
         } else {
             dialogueJob?.cancel()
-            _dialogueState.value = DialogueState(visible = false, isSpeaking = false)
+            audio.stopShopkeeperVoice()
+            _dialogueState.value = DialogueState(visible = false, isSpeaking = false, voiceAmplitude = 0f)
         }
     }
 
     fun dismissDialogue() {
         dialogueJob?.cancel()
-        _dialogueState.value = DialogueState(visible = false, isSpeaking = false)
+        audio.stopShopkeeperVoice()
+        _dialogueState.value = DialogueState(visible = false, isSpeaking = false, voiceAmplitude = 0f)
     }
 
     // =========================================================

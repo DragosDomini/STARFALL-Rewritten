@@ -114,17 +114,6 @@ fun ShopScreen(
         }
     }
 
-    // Subtle demon shake & talking bob
-    val infinite = rememberInfiniteTransition(label = "shop_fx")
-    val talkBob by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = -6f,
-        animationSpec = infiniteRepeatable(tween(180, easing = LinearEasing), RepeatMode.Reverse),
-        label = "talk_bob"
-    )
-
-    val bobY = if (dialogueState.typing && !saveData.photoSensitivity) talkBob else 0f
-
     val sceneBrush = when {
         showDemonArt -> Brush.verticalGradient(listOf(ShopDemonBgTop, ShopDemonBgBottom))
         isPeeved -> Brush.verticalGradient(listOf(ShopPeevedBgTop, ShopPeevedBgBottom))
@@ -174,10 +163,10 @@ fun ShopScreen(
                     com.example.ui.components.ShopkeeperAvatar(
                         isDemon = isDemon,
                         showDemonArt = showDemonArt,
-                        isTalking = dialogueState.typing || dialogueState.isSpeaking,
+                        isSpeaking = dialogueState.isSpeaking,
+                        voiceAmplitude = dialogueState.voiceAmplitude,
                         photoSensitivity = saveData.photoSensitivity,
                         onTap = onTapShopkeeper,
-                        heightDp = if (isWide) 390 else 280,
                         modifier = mod
                     )
                 }
