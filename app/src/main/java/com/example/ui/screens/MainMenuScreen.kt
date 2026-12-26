@@ -40,12 +40,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -72,7 +72,7 @@ fun MainMenuScreen(
     stardust: Int = 0
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "logo_float")
-    val floatY by infiniteTransition.animateFloat(
+    val floatY = infiniteTransition.animateFloat(
         initialValue = -3f,
         targetValue = 3f,
         animationSpec = infiniteRepeatable(
@@ -107,7 +107,7 @@ fun MainMenuScreen(
                         .fillMaxWidth()
                         .height(118.dp)
                         .padding(horizontal = 4.dp)
-                        .offset { IntOffset(0, floatY.dp.toPx().roundToInt()) }
+                        .graphicsLayer { translationY = floatY.value * density }
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))

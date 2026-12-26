@@ -7,9 +7,20 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.SoundPool
 import com.example.R
+import com.example.model.GameplayMusicTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.concurrent.thread
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class MusicMode {
+    NONE,
+    MENU,
+    SHOP,
+    GAMEPLAY
+}
 
 enum class SfxType(val resId: Int) {
     MOVE(R.raw.sfx_move),
@@ -41,6 +52,26 @@ class StarfallAudioEngine(private val context: Context) {
     private val soundIds = mutableMapOf<SfxType, Int>()
     private var musicPlayer: MediaPlayer? = null
     private var gameEndPlayer: MediaPlayer? = null
+    private var currentMusicResId: Int? = null
+    private var currentMusicMode: MusicMode = MusicMode.NONE
+    private var selectedGameplayTrack: GameplayMusicTrack = GameplayMusicTrack.Auto
+    private var gameplayAutoIndex: Int = 0
+    private var demonShopActive: Boolean = false
+    private val musicTransitionGen = AtomicInteger(0)
+    private val musicLock = Any()
+
+    private val musicExecutor: ExecutorService = Executors.newSingleThreadExecutor(
+        ThreadFactory { r -> Thread(r, "starfall-music").apply { isDaemon = true } }
+    )
+    private val sfxExecutor: ExecutorService = Executors.newCachedThreadPool(
+        ThreadFactory { r -> Thread(r, "starfall-audio-worker").apply { isDaemon = true } }
+    )
+
+    private val gameplayTrackPool = listOf(
+        R.raw.starfall_theme,
+        R.raw.music_gameplay_drift,
+        R.raw.music_gameplay_zenith
+    )
 
     private var reversedPauseSamples: ShortArray? = null
     private var reversedPauseSampleRate: Int = 44100
@@ -84,13 +115,15 @@ class StarfallAudioEngine(private val context: Context) {
         this.musicVolume = (musicVolumePercent / 100f).coerceIn(0f, 1f)
         this.sfxVolume = (sfxVolumePercent / 100f).coerceIn(0f, 1f)
 
-        musicPlayer?.setVolume(musicVolume, musicVolume)
-        gameEndPlayer?.setVolume(musicVolume, musicVolume)
+        synchronized(musicLock) {
+            runCatching { musicPlayer?.setVolume(musicVolume, musicVolume) }
+            runCatching { gameEndPlayer?.setVolume(musicVolume, musicVolume) }
+        }
 
         if (!musicEnabled || muted) {
             pauseMusic()
-        } else if (shouldPlayMusic) {
-            startMusicInternal()
+        } else if (shouldPlayMusic && currentMusicMode != MusicMode.NONE) {
+            startMusicInternal(forceResId = null)
         }
     }
 
@@ -220,11 +253,12 @@ class StarfallAudioEngine(private val context: Context) {
         val myGen = voiceGeneration.get()
         val vol = sfxVolume.coerceIn(0.05f, 1f)
 
-        thread(isDaemon = true, name = "starfall-shopkeeper-voice") {
-            var track: AudioTrack? = null
-            try {
-                val voice = decodeVoiceWav(type) ?: return@thread
-                if (voiceGeneration.get() != myGen) return@thread
+        runCatching {
+            sfxExecutor.execute {
+                var track: AudioTrack? = null
+                try {
+                    val voice = decodeVoiceWav(type) ?: return@execute
+                    if (voiceGeneration.get() != myGen) return@execute
 
                 val totalFrames = voice.samples.size / voice.channels
                 val effectiveSampleRate = if (isDemon) {
@@ -258,7 +292,7 @@ class StarfallAudioEngine(private val context: Context) {
                     .build()
 
                 val written = track.write(voice.samples, 0, voice.samples.size)
-                if (written <= 0 || voiceGeneration.get() != myGen) return@thread
+                if (written <= 0 || voiceGeneration.get() != myGen) return@execute
 
                 track.setVolume(vol)
                 activeVoiceTrack = track
@@ -301,6 +335,7 @@ class StarfallAudioEngine(private val context: Context) {
                     onFinished?.invoke()
                 }
             }
+            }
         }
     }
 
@@ -318,7 +353,8 @@ class StarfallAudioEngine(private val context: Context) {
             AudioFormat.CHANNEL_OUT_MONO
         }
         val vol = sfxVolume
-        thread(isDaemon = true, name = "starfall-reverse-pause") {
+        runCatching {
+            sfxExecutor.execute {
             runCatching {
                 val byteCount = samples.size * 2
                 val track = AudioTrack.Builder()
@@ -348,25 +384,91 @@ class StarfallAudioEngine(private val context: Context) {
             }.onFailure {
                 playSfx(SfxType.PAUSE)
             }
+            }
+        }
+    }
+
+    fun setGameplayTrack(trackId: String) {
+        val nextTrack = GameplayMusicTrack.fromId(trackId)
+        val changed = nextTrack != selectedGameplayTrack
+        selectedGameplayTrack = nextTrack
+        if (changed && currentMusicMode == MusicMode.GAMEPLAY && shouldPlayMusic && musicEnabled && !muted) {
+            val targetRes = resolveMusicResId(MusicMode.GAMEPLAY)
+            startMusicInternal(forceResId = targetRes)
+        }
+    }
+
+    fun setMusicMode(mode: MusicMode, isDemonShop: Boolean = false) {
+        val modeChanged = mode != currentMusicMode
+        val demonChanged = isDemonShop != demonShopActive
+        currentMusicMode = mode
+        demonShopActive = isDemonShop
+
+        if (mode == MusicMode.NONE) {
+            shouldPlayMusic = false
+            pauseMusic()
+            return
+        }
+
+        shouldPlayMusic = true
+        stopGameEndMusic()
+
+        if (!musicEnabled || muted) {
+            pauseMusic()
+            return
+        }
+
+        if (mode == MusicMode.SHOP && !modeChanged && demonChanged) {
+            synchronized(musicLock) {
+                applyShopPlaybackParams(musicPlayer, isDemonShop)
+            }
+        }
+
+        val targetRes = resolveMusicResId(mode)
+        if (modeChanged || currentMusicResId != targetRes) {
+            startMusicInternal(forceResId = targetRes)
+        } else {
+            startMusicInternal(forceResId = null)
         }
     }
 
     fun setGameplayMusicActive(active: Boolean) {
-        shouldPlayMusic = active
         if (active) {
-            stopGameEndMusic()
-            if (musicEnabled && !muted) {
-                startMusicInternal()
-            }
+            setMusicMode(MusicMode.GAMEPLAY, isDemonShop = false)
         } else {
+            shouldPlayMusic = false
             pauseMusic()
         }
     }
 
-    fun pauseMusic() {
+    private fun resolveMusicResId(mode: MusicMode): Int = when (mode) {
+        MusicMode.MENU -> R.raw.music_menu
+        MusicMode.SHOP -> R.raw.music_shop
+        MusicMode.GAMEPLAY -> when (selectedGameplayTrack) {
+            GameplayMusicTrack.Auto -> gameplayTrackPool[gameplayAutoIndex % gameplayTrackPool.size]
+            GameplayMusicTrack.Classic -> R.raw.starfall_theme
+            GameplayMusicTrack.NeonOrbit -> R.raw.music_gameplay_drift
+            GameplayMusicTrack.GlassHorizon -> R.raw.music_gameplay_zenith
+        }
+        MusicMode.NONE -> R.raw.music_menu
+    }
+
+    private fun applyShopPlaybackParams(mp: MediaPlayer?, isDemon: Boolean) {
+        if (mp == null) return
         runCatching {
-            if (musicPlayer?.isPlaying == true) {
-                musicPlayer?.pause()
+            val speed = if (isDemon && currentMusicMode == MusicMode.SHOP) 0.78f else 1.0f
+            val pitch = if (isDemon && currentMusicMode == MusicMode.SHOP) 0.76f else 1.0f
+            mp.playbackParams = mp.playbackParams.setSpeed(speed).setPitch(pitch)
+        }
+    }
+
+    fun pauseMusic() {
+        musicTransitionGen.incrementAndGet()
+        synchronized(musicLock) {
+            runCatching {
+                if (musicPlayer?.isPlaying == true) {
+                    musicPlayer?.pause()
+                }
             }
         }
     }
@@ -374,6 +476,7 @@ class StarfallAudioEngine(private val context: Context) {
     fun playGameEndMusic() {
         pauseMusic()
         shouldPlayMusic = false
+        currentMusicMode = MusicMode.NONE
         if (!musicEnabled || muted || musicVolume <= 0f) return
         runCatching {
             stopGameEndMusic()
@@ -397,24 +500,105 @@ class StarfallAudioEngine(private val context: Context) {
         gameEndPlayer = null
     }
 
-    private fun startMusicInternal() {
-        runCatching {
-            if (musicPlayer == null) {
-                musicPlayer = MediaPlayer.create(context, R.raw.starfall_theme)?.apply {
-                    isLooping = true
-                    setVolume(musicVolume, musicVolume)
+    private fun startMusicInternal(forceResId: Int?) {
+        val targetRes = forceResId ?: currentMusicResId ?: resolveMusicResId(currentMusicMode)
+        val gen = musicTransitionGen.incrementAndGet()
+
+        synchronized(musicLock) {
+            val existing = musicPlayer
+            if (existing != null && currentMusicResId == targetRes) {
+                runCatching {
+                    applyShopPlaybackParams(existing, demonShopActive)
+                    existing.setVolume(musicVolume, musicVolume)
+                    if (!existing.isPlaying) {
+                        existing.start()
+                    }
                 }
-            } else {
-                musicPlayer?.setVolume(musicVolume, musicVolume)
+                return
             }
-            if (musicPlayer?.isPlaying != true) {
-                musicPlayer?.start()
+        }
+
+        // Smooth quick cross-switch on a serialized background executor so UI stays locked at 60/120fps
+        runCatching {
+            musicExecutor.execute {
+                val targetVol = musicVolume
+                val oldPlayer = synchronized(musicLock) { musicPlayer }
+
+                // Brief fade out of previous track (120ms)
+                if (oldPlayer != null) {
+                    runCatching {
+                        if (oldPlayer.isPlaying) {
+                            val steps = 6
+                            for (i in steps - 1 downTo 0) {
+                                if (musicTransitionGen.get() != gen) return@execute
+                            val f = (i.toFloat() / steps) * targetVol
+                            oldPlayer.setVolume(f, f)
+                            Thread.sleep(20L)
+                        }
+                    }
+                }
+                synchronized(musicLock) {
+                    if (musicPlayer === oldPlayer) {
+                        runCatching { oldPlayer.stop() }
+                        runCatching { oldPlayer.release() }
+                        musicPlayer = null
+                        currentMusicResId = null
+                    }
+                }
+            }
+
+            if (musicTransitionGen.get() != gen || !shouldPlayMusic || !musicEnabled || muted) return@execute
+
+            val autoAdvance = currentMusicMode == MusicMode.GAMEPLAY && selectedGameplayTrack == GameplayMusicTrack.Auto
+            val newPlayer = runCatching {
+                MediaPlayer.create(context, targetRes)?.apply {
+                    isLooping = !autoAdvance
+                    setVolume(0f, 0f)
+                    if (autoAdvance) {
+                        setOnCompletionListener { mp ->
+                            val stillActive = synchronized(musicLock) { musicPlayer === mp }
+                            if (stillActive && shouldPlayMusic && musicEnabled && !muted && currentMusicMode == MusicMode.GAMEPLAY) {
+                                gameplayAutoIndex = (gameplayAutoIndex + 1) % gameplayTrackPool.size
+                                startMusicInternal(forceResId = gameplayTrackPool[gameplayAutoIndex])
+                            }
+                        }
+                    }
+                    applyShopPlaybackParams(this, demonShopActive)
+                    start()
+                }
+            }.getOrNull() ?: return@execute
+
+            synchronized(musicLock) {
+                if (musicTransitionGen.get() != gen) {
+                    runCatching { newPlayer.stop() }
+                    runCatching { newPlayer.release() }
+                    return@execute
+                }
+                musicPlayer = newPlayer
+                currentMusicResId = targetRes
+            }
+
+            // Brief smooth fade in (180ms)
+            val inSteps = 9
+            for (i in 1..inSteps) {
+                if (musicTransitionGen.get() != gen) return@execute
+                val v = (i.toFloat() / inSteps) * musicVolume
+                synchronized(musicLock) {
+                    runCatching {
+                        if (musicPlayer === newPlayer) {
+                            newPlayer.setVolume(v, v)
+                        }
+                    }
+                }
+                Thread.sleep(20L)
+            }
             }
         }
     }
 
     private fun prepareReversedPause() {
-        thread(isDaemon = true, name = "starfall-wav-decode") {
+        runCatching {
+            sfxExecutor.execute {
             runCatching {
                 val bytes = context.resources.openRawResource(R.raw.sfx_pause_wav).use { it.readBytes() }
                 if (bytes.size < 44) return@runCatching
@@ -457,15 +641,22 @@ class StarfallAudioEngine(private val context: Context) {
                 reversedPauseSampleRate = sampleRate
                 reversedPauseSamples = reversed
             }
+            }
         }
     }
 
     fun release() {
+        musicTransitionGen.incrementAndGet()
         stopShopkeeperVoice()
+        runCatching { musicExecutor.shutdownNow() }
+        runCatching { sfxExecutor.shutdownNow() }
         runCatching { soundPool.release() }
-        runCatching { musicPlayer?.release() }
+        synchronized(musicLock) {
+            runCatching { musicPlayer?.release() }
+            musicPlayer = null
+            currentMusicResId = null
+        }
         runCatching { gameEndPlayer?.release() }
-        musicPlayer = null
         gameEndPlayer = null
     }
 }

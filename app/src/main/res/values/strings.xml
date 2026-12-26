@@ -66,6 +66,7 @@
     <string name="settings_sfx">SFX</string>
     <string name="settings_music_vol">Music Volume</string>
     <string name="settings_sfx_vol">SFX Volume</string>
+    <string name="settings_music_track">Gameplay Music Track</string>
     <string name="settings_display">DISPLAY</string>
     <string name="settings_3d_blocks">3D Blocks</string>
     <string name="settings_photo_sensitivity">Photo Sensitivity Mode</string>

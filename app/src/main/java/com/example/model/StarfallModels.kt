@@ -24,6 +24,22 @@ enum class PieceType(
     J(PieceBlue, listOf(listOf(1, 0, 0), listOf(1, 1, 1))),
     L(PieceOrange, listOf(listOf(0, 0, 1), listOf(1, 1, 1)));
 
+    val precomputedRotations: List<List<List<Int>>> = run {
+        val list = ArrayList<List<List<Int>>>(4)
+        var current = baseMatrix
+        for (i in 0..3) {
+            list.add(current)
+            val rows = current.size
+            val cols = current[0].size
+            current = List(cols) { col ->
+                List(rows) { row ->
+                    current[rows - 1 - row][col]
+                }
+            }
+        }
+        list
+    }
+
     companion object {
         fun random(): PieceType = entries.random()
     }
@@ -33,16 +49,15 @@ data class ActivePiece(
     val type: PieceType,
     val matrix: List<List<Int>> = type.baseMatrix,
     val x: Int = 3,
-    val y: Int = 0
+    val y: Int = 0,
+    val rotationIndex: Int = 0
 ) {
-    fun rotatedClockwise(): List<List<Int>> {
-        val rows = matrix.size
-        val cols = matrix[0].size
-        return List(cols) { col ->
-            List(rows) { row ->
-                matrix[rows - 1 - row][col]
-            }
-        }
+    fun rotatedClockwise(): ActivePiece {
+        val nextIndex = (rotationIndex + 1) % 4
+        return copy(
+            matrix = type.precomputedRotations[nextIndex],
+            rotationIndex = nextIndex
+        )
     }
 }
 
@@ -63,6 +78,22 @@ enum class StarfallThemeOption(
         val validIds: Set<String> = entries.map { it.id }.toSet()
         fun fromId(id: String): StarfallThemeOption =
             entries.firstOrNull { it.id == id } ?: Classic
+    }
+}
+
+enum class GameplayMusicTrack(
+    val id: String,
+    val label: String
+) {
+    Auto("Auto", "AUTO"),
+    Classic("Classic", "STARFALL"),
+    NeonOrbit("NeonOrbit", "NEON ORBIT"),
+    GlassHorizon("GlassHorizon", "GLASS HORIZON");
+
+    companion object {
+        val validIds: Set<String> = entries.map { it.id }.toSet()
+        fun fromId(id: String): GameplayMusicTrack =
+            entries.firstOrNull { it.id == id } ?: Auto
     }
 }
 
@@ -97,6 +128,7 @@ data class SaveData(
     val muted: Boolean = false,
     val musicVolume: Int = 45,
     val sfxVolume: Int = 32,
+    val musicTrack: String = GameplayMusicTrack.Auto.id,
     val threeD: Boolean = true,
     val photoSensitivity: Boolean = false,
     val shopkeeperClicks: Int = 0,
@@ -123,8 +155,10 @@ data class GameSessionState(
     val lastClearedRows: List<Int> = emptyList()
 ) {
     companion object {
-        fun emptyBoard(): List<List<PieceType?>> =
+        private val EMPTY_BOARD: List<List<PieceType?>> =
             List(BOARD_HEIGHT) { List(BOARD_WIDTH) { null } }
+
+        fun emptyBoard(): List<List<PieceType?>> = EMPTY_BOARD
     }
 }
 

@@ -3,7 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.GameplayMusicTrack
 import com.example.model.SaveData
 import com.example.ui.components.CosmicBackRow
 import com.example.ui.components.CosmicButton
@@ -72,6 +75,7 @@ fun SettingsScreen(
     onSfxToggle: (Boolean) -> Unit,
     onMusicVolumeChange: (Int) -> Unit,
     onSfxVolumeChange: (Int) -> Unit,
+    onMusicTrackChange: (String) -> Unit,
     onToggleMute: () -> Unit,
     onThreeDToggle: (Boolean) -> Unit,
     onPhotoSensitivityToggle: (Boolean) -> Unit,
@@ -149,6 +153,12 @@ fun SettingsScreen(
                 label = stringResource(R.string.settings_sfx_vol),
                 value = saveData.sfxVolume,
                 onValueChange = onSfxVolumeChange
+            )
+            HorizontalDivider(color = CosmicDivider)
+
+            MusicTrackSelectorRow(
+                selectedTrackId = saveData.musicTrack,
+                onSelectTrack = onMusicTrackChange
             )
 
             CosmicButton(
@@ -335,5 +345,65 @@ private fun VolumeSliderRow(
                 inactiveTrackColor = Color(0xFF332548)
             )
         )
+    }
+}
+
+@Composable
+private fun MusicTrackSelectorRow(
+    selectedTrackId: String,
+    onSelectTrack: (String) -> Unit
+) {
+    val selected = GameplayMusicTrack.fromId(selectedTrackId)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_music_track),
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color(0xFFD8D0E9)
+        )
+        val rows = GameplayMusicTrack.entries.chunked(2)
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pair.forEach { track ->
+                    val isSelected = track == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_track_${track.id.lowercase()}")
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) Color(0xFF472C94) else Color(0xAA0B0714)
+                            )
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) CosmicBorderPrimary else Color(0xFF4A3570),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectTrack(track.id) }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = track.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            color = if (isSelected) Color.White else Color(0xFFC2B4E0),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
     }
 }

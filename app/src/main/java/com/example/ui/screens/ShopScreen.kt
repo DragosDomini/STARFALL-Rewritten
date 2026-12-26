@@ -114,10 +114,18 @@ fun ShopScreen(
         }
     }
 
-    val sceneBrush = when {
-        showDemonArt -> Brush.verticalGradient(listOf(ShopDemonBgTop, ShopDemonBgBottom))
-        isPeeved -> Brush.verticalGradient(listOf(ShopPeevedBgTop, ShopPeevedBgBottom))
-        else -> Brush.verticalGradient(listOf(Color(0xCC0B0617), Color(0xDD12091F)))
+    val sceneBrush = remember(showDemonArt, isPeeved) {
+        when {
+            showDemonArt -> Brush.verticalGradient(listOf(ShopDemonBgTop, ShopDemonBgBottom))
+            isPeeved -> Brush.verticalGradient(listOf(ShopPeevedBgTop, ShopPeevedBgBottom))
+            else -> Brush.verticalGradient(listOf(Color(0xCC0B0617), Color(0xDD12091F)))
+        }
+    }
+    val standBrush = remember {
+        Brush.verticalGradient(listOf(Color(0xEF24113F), Color(0xF20D0818)))
+    }
+    val dialogueBrush = remember {
+        Brush.verticalGradient(listOf(Color(0xFA130B25), Color(0xFA090611)))
     }
     val sceneBorder = when {
         showDemonArt -> ShopDemonBorder
@@ -175,7 +183,7 @@ fun ShopScreen(
                     Column(
                         modifier = mod
                             .clip(RoundedCornerShape(22.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xEF24113F), Color(0xF20D0818))))
+                            .background(standBrush)
                             .border(1.dp, Color(0xFF815BC6), RoundedCornerShape(22.dp))
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -330,7 +338,7 @@ fun ShopScreen(
                     .padding(horizontal = 14.dp, vertical = 14.dp)
                     .shadow(16.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFA130B25), Color(0xFA090611))))
+                    .background(dialogueBrush)
                     .border(2.dp, Color(0xFF9D73EB), RoundedCornerShape(16.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },

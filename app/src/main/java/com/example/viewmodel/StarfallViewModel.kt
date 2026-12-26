@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.MusicMode
 import com.example.audio.SfxType
 import com.example.audio.StarfallAudioEngine
 import com.example.data.SaveCodec
@@ -89,6 +90,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun syncAudioSettings(save: SaveData) {
+        audio.setGameplayTrack(save.musicTrack)
         audio.updateSettings(
             musicEnabled = save.music,
             sfxEnabled = save.sfx,
@@ -145,11 +147,34 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun exitToMenu() {
         gameLoopJob?.cancel()
-        audio.setGameplayMusicActive(false)
         audio.stopGameEndMusic()
         audio.playSfx(SfxType.MENU)
         _gameState.update {
             it.copy(running = false, paused = false, gameOver = false)
+        }
+        audio.setMusicMode(MusicMode.MENU)
+    }
+
+    private var lastRoute: String? = null
+
+    fun onScreenChanged(route: String?) {
+        lastRoute = route
+        val save = _saveState.value
+        val isDemonShop = save.demonModeUnlocked && save.demonMode
+        when (route) {
+            "shop" -> audio.setMusicMode(MusicMode.SHOP, isDemonShop = isDemonShop)
+            "game" -> {
+                val g = _gameState.value
+                if (g.running && !g.paused && !g.gameOver) {
+                    audio.setMusicMode(MusicMode.GAMEPLAY)
+                } else {
+                    audio.pauseMusic()
+                }
+            }
+            "menu", "settings", "highscores", "achievements" -> {
+                audio.setMusicMode(MusicMode.MENU)
+            }
+            else -> Unit
         }
     }
 
@@ -159,6 +184,13 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             pauseGame(playSound = false)
         } else {
             audio.pauseMusic()
+        }
+    }
+
+    fun onAppResumed() {
+        val route = lastRoute ?: return
+        if (route != "game") {
+            onScreenChanged(route)
         }
     }
 
@@ -206,6 +238,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     // GAME CONTROLS
     // =========================================================
 
+    private val kickOffsets = intArrayOf(0, -1, 1, -2, 2)
+
     fun movePiece(dx: Int) {
         val g = _gameState.value
         if (!g.running || g.paused || g.gameOver) return
@@ -221,11 +255,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         if (!g.running || g.paused || g.gameOver) return
         val piece = g.current ?: return
         val rotated = piece.rotatedClockwise()
-        val kicks = listOf(0, -1, 1, -2, 2)
-        for (dx in kicks) {
-            if (!collides(g.board, piece, dx, 0, rotated)) {
+        val rotatedMatrix = rotated.matrix
+        for (dx in kickOffsets) {
+            if (!collides(g.board, piece, dx, 0, rotatedMatrix)) {
                 _gameState.update {
-                    it.copy(current = piece.copy(x = piece.x + dx, matrix = rotated))
+                    it.copy(current = rotated.copy(x = piece.x + dx))
                 }
                 audio.playSfx(SfxType.ROTATE)
                 break
@@ -245,7 +279,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             _gameState.update {
                 it.copy(
                     current = piece.copy(y = piece.y + 1),
-                    score = if (fromGravity) it.score + 1 else it.score + 1
+                    score = if (fromGravity) it.score else it.score + 1
                 )
             }
         } else {
@@ -273,11 +307,14 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         dy: Int,
         matrix: List<List<Int>>
     ): Boolean {
-        for (y in matrix.indices) {
-            for (x in matrix[y].indices) {
-                if (matrix[y][x] == 0) continue
+        val rows = matrix.size
+        for (y in 0 until rows) {
+            val row = matrix[y]
+            val cols = row.size
+            val ny = piece.y + y + dy
+            for (x in 0 until cols) {
+                if (row[x] == 0) continue
                 val nx = piece.x + x + dx
-                val ny = piece.y + y + dy
                 if (nx < 0 || nx >= BOARD_WIDTH || ny >= BOARD_HEIGHT) {
                     return true
                 }
@@ -290,10 +327,18 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun lockPiece(state: GameSessionState, piece: ActivePiece, addedScore: Int) {
-        val mutableBoard = state.board.map { it.toMutableList() }.toMutableList()
-        for (y in piece.matrix.indices) {
-            for (x in piece.matrix[y].indices) {
-                if (piece.matrix[y][x] != 0) {
+        val mutableBoard = ArrayList<MutableList<PieceType?>>(BOARD_HEIGHT)
+        for (y in 0 until BOARD_HEIGHT) {
+            mutableBoard.add(ArrayList(state.board[y]))
+        }
+
+        val pMatrix = piece.matrix
+        val pRows = pMatrix.size
+        for (y in 0 until pRows) {
+            val pRow = pMatrix[y]
+            val pCols = pRow.size
+            for (x in 0 until pCols) {
+                if (pRow[x] != 0) {
                     val by = piece.y + y
                     val bx = piece.x + x
                     if (by in 0 until BOARD_HEIGHT && bx in 0 until BOARD_WIDTH) {
@@ -303,16 +348,31 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        val fullRows = mutableListOf<Int>()
+        val fullRows = ArrayList<Int>(4)
         for (y in 0 until BOARD_HEIGHT) {
-            if (mutableBoard[y].all { it != null }) {
+            val row = mutableBoard[y]
+            var isFull = true
+            for (x in 0 until BOARD_WIDTH) {
+                if (row[x] == null) {
+                    isFull = false
+                    break
+                }
+            }
+            if (isFull) {
                 fullRows.add(y)
             }
         }
 
         val cleared = fullRows.size
-        val remainingRows = mutableBoard.filterIndexed { index, _ -> index !in fullRows }
-        val newBoard = List(cleared) { MutableList<PieceType?>(BOARD_WIDTH) { null } } + remainingRows
+        val newBoard = ArrayList<List<PieceType?>>(BOARD_HEIGHT)
+        for (i in 0 until cleared) {
+            newBoard.add(List(BOARD_WIDTH) { null })
+        }
+        for (y in 0 until BOARD_HEIGHT) {
+            if (y !in fullRows) {
+                newBoard.add(mutableBoard[y])
+            }
+        }
 
         var newScore = state.score + addedScore
         var newLines = state.lines
@@ -494,6 +554,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         }
 
         audio.playSfx(SfxType.DEMON_LAUGH)
+        if (lastRoute == "shop") {
+            audio.setMusicMode(MusicMode.SHOP, isDemonShop = true)
+        }
         say(
             "* The shopkeeper stares at you.\n\n" +
                 "\"...you did this.\"\n\n" +
@@ -504,7 +567,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleDemonMode() {
         if (!_saveState.value.demonModeUnlocked) return
-        updateAndPersist { it.copy(demonMode = !it.demonMode) }
+        val nextDemon = !_saveState.value.demonMode
+        updateAndPersist { it.copy(demonMode = nextDemon) }
+        if (lastRoute == "shop") {
+            audio.setMusicMode(MusicMode.SHOP, isDemonShop = nextDemon)
+        }
         audio.playSfx(SfxType.MENU)
     }
 
@@ -621,7 +688,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                     for (ch in seg.text) {
                         sb.append(ch)
                         _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(20L)
+                        delay(13L)
                     }
 
                     // If there are more segments after this quote (e.g. demon unlock 2-part line),
@@ -635,7 +702,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                     for (ch in seg.text) {
                         sb.append(ch)
                         _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(18L)
+                        delay(11L)
                     }
                 }
             }
@@ -689,6 +756,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun setSfxVolume(volume: Int) {
         updateAndPersist { it.copy(sfxVolume = volume.coerceIn(0, 100)) }
+    }
+
+    fun setMusicTrack(trackId: String) {
+        updateAndPersist { it.copy(musicTrack = trackId) }
+        audio.playSfx(SfxType.MENU)
     }
 
     fun toggleMute() {

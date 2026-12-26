@@ -11,12 +11,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.model.StarfallThemeOption
 import kotlin.random.Random
 
@@ -49,11 +50,16 @@ fun StarfieldBackground(
         }
     }
 
-    val driftProgress = if (photoSensitivity) {
-        0f
+    val supernovaColors = remember {
+        listOf(Color(0xFFFF92A5), Color(0xFF7BFFAD), Color(0xFF7BCBFF))
+    }
+
+    // Keep as State<Float> so animation ticks NEVER trigger recomposition.
+    val driftState = if (photoSensitivity) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "starfield")
-        val anim by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -62,91 +68,112 @@ fun StarfieldBackground(
             ),
             label = "star_drift"
         )
-        anim
     }
 
-    val baseBackgroundModifier = when (themeOption) {
-        StarfallThemeOption.Starlight -> Modifier.background(
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color(0xFF0D3152),
-                    0.5f to Color(0xFF142F4A),
-                    1.0f to Color(0xFF09101E)
+    val baseBackgroundModifier = remember(themeOption) {
+        when (themeOption) {
+            StarfallThemeOption.Starlight -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF0D3152),
+                        0.5f to Color(0xFF142F4A),
+                        1.0f to Color(0xFF09101E)
+                    )
                 )
             )
-        )
-        StarfallThemeOption.Nebula -> Modifier.background(Color(0xFF070516))
-        StarfallThemeOption.Supernova -> Modifier.background(Color(0xFF09040C))
-        StarfallThemeOption.Void -> Modifier.background(Color(0xFF030106))
-        StarfallThemeOption.Classic -> Modifier.background(Color(0xFF05040B))
+            StarfallThemeOption.Nebula -> Modifier.background(Color(0xFF070516))
+            StarfallThemeOption.Supernova -> Modifier.background(Color(0xFF09040C))
+            StarfallThemeOption.Void -> Modifier.background(Color(0xFF030106))
+            StarfallThemeOption.Classic -> Modifier.background(Color(0xFF05040B))
+        }
     }
 
-    Box(modifier = modifier.fillMaxSize().then(baseBackgroundModifier)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(baseBackgroundModifier)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val maxDim = maxOf(w, h)
 
-            // Theme-matched radial nebula glows from style.css
-            when (themeOption) {
-                StarfallThemeOption.Classic -> {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+                // Cache radial nebula gradients once per size/theme change
+                val nebula1 = when (themeOption) {
+                    StarfallThemeOption.Classic -> Triple(
+                        Brush.radialGradient(
                             colors = listOf(Color(0x6628105C), Color.Transparent),
                             center = Offset(w * 0.5f, h * 0.2f),
-                            radius = maxOf(w, h) * 0.52f
+                            radius = maxDim * 0.52f
                         ),
-                        radius = maxOf(w, h) * 0.52f,
-                        center = Offset(w * 0.5f, h * 0.2f)
+                        Offset(w * 0.5f, h * 0.2f),
+                        maxDim * 0.52f
                     )
-                }
-                StarfallThemeOption.Nebula -> {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+                    StarfallThemeOption.Nebula -> Triple(
+                        Brush.radialGradient(
                             colors = listOf(Color(0xAA2F1677), Color.Transparent),
                             center = Offset(w * 0.5f, h * 0.2f),
-                            radius = maxOf(w, h) * 0.56f
+                            radius = maxDim * 0.56f
                         ),
-                        radius = maxOf(w, h) * 0.56f,
-                        center = Offset(w * 0.5f, h * 0.2f)
+                        Offset(w * 0.5f, h * 0.2f),
+                        maxDim * 0.56f
                     )
-                }
-                StarfallThemeOption.Supernova -> {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+                    StarfallThemeOption.Supernova -> Triple(
+                        Brush.radialGradient(
                             colors = listOf(Color(0x557B1738), Color.Transparent),
                             center = Offset(w * 0.2f, h * 0.3f),
-                            radius = maxOf(w, h) * 0.42f
+                            radius = maxDim * 0.42f
                         ),
-                        radius = maxOf(w, h) * 0.42f,
-                        center = Offset(w * 0.2f, h * 0.3f)
+                        Offset(w * 0.2f, h * 0.3f),
+                        maxDim * 0.42f
                     )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0x55174C7C), Color.Transparent),
-                            center = Offset(w * 0.8f, h * 0.7f),
-                            radius = maxOf(w, h) * 0.45f
-                        ),
-                        radius = maxOf(w, h) * 0.45f,
-                        center = Offset(w * 0.8f, h * 0.7f)
-                    )
-                }
-                StarfallThemeOption.Void -> {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+                    StarfallThemeOption.Void -> Triple(
+                        Brush.radialGradient(
                             colors = listOf(Color(0x8842126C), Color.Transparent),
                             center = Offset(w * 0.5f, h * 0.4f),
-                            radius = maxOf(w, h) * 0.50f
+                            radius = maxDim * 0.50f
                         ),
-                        radius = maxOf(w, h) * 0.50f,
-                        center = Offset(w * 0.5f, h * 0.4f)
+                        Offset(w * 0.5f, h * 0.4f),
+                        maxDim * 0.50f
                     )
+                    StarfallThemeOption.Starlight -> null
                 }
-                StarfallThemeOption.Starlight -> Unit
-            }
 
-            // Drifting cosmic stars
+                val nebula2 = if (themeOption == StarfallThemeOption.Supernova) {
+                    Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x55174C7C), Color.Transparent),
+                            center = Offset(w * 0.8f, h * 0.7f),
+                            radius = maxDim * 0.45f
+                        ),
+                        Offset(w * 0.8f, h * 0.7f),
+                        maxDim * 0.45f
+                    )
+                } else null
+
+                onDrawBehind {
+                    nebula1?.let { (brush, center, radius) ->
+                        drawCircle(brush = brush, radius = radius, center = center)
+                    }
+                    nebula2?.let { (brush, center, radius) ->
+                        drawCircle(brush = brush, radius = radius, center = center)
+                    }
+                }
+            }
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+        ) {
+            val w = size.width
+            val h = size.height
+            val driftProgress = driftState?.value ?: 0f
             val starTint = themeOption.starColor
-            stars.forEachIndexed { idx, s ->
+            val isSupernova = themeOption == StarfallThemeOption.Supernova
+            val d = density
+
+            for (idx in stars.indices) {
+                val s = stars[idx]
                 val cycle = (s.yOffset + driftProgress * s.speedFactor) % 1f
                 val y = h * (1.08f - cycle * 1.18f)
                 val x = w * (s.xFrac + s.dxFrac * cycle)
@@ -156,28 +183,23 @@ fun StarfieldBackground(
                     else -> 1f
                 }
                 val finalAlpha = (s.alpha * if (photoSensitivity) 0.7f else fade).coerceIn(0f, 1f)
-                val radiusPx = s.radiusDp * density
-                val specificColor = when (themeOption) {
-                    StarfallThemeOption.Supernova -> when (idx % 3) {
-                        0 -> Color(0xFFFF92A5)
-                        1 -> Color(0xFF7BFFAD)
-                        else -> Color(0xFF7BCBFF)
-                    }
-                    else -> starTint
-                }
+                val radiusPx = s.radiusDp * d
+                val specificColor = if (isSupernova) supernovaColors[idx % 3] else starTint
+                val center = Offset(x, y)
 
-                // Soft outer glow
                 if (!photoSensitivity) {
                     drawCircle(
-                        color = specificColor.copy(alpha = finalAlpha * 0.25f),
+                        color = specificColor,
                         radius = radiusPx * 2.4f,
-                        center = Offset(x, y)
+                        center = center,
+                        alpha = finalAlpha * 0.25f
                     )
                 }
                 drawCircle(
-                    color = specificColor.copy(alpha = finalAlpha),
+                    color = specificColor,
                     radius = radiusPx,
-                    center = Offset(x, y)
+                    center = center,
+                    alpha = finalAlpha
                 )
             }
         }

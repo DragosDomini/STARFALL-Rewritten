@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Base64
+import com.example.model.GameplayMusicTrack
 import com.example.model.HighScoreEntry
 import com.example.model.SaveData
 import com.example.model.StarfallThemeOption
@@ -137,6 +138,8 @@ object SaveCodec {
             muted = data.optBoolean("muted", current.muted),
             musicVolume = data.optInt("musicVolume", current.musicVolume).coerceIn(0, 100),
             sfxVolume = data.optInt("sfxVolume", current.sfxVolume).coerceIn(0, 100),
+            musicTrack = data.optString("musicTrack", current.musicTrack)
+                .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id,
             threeD = data.optBoolean("threeD", current.threeD),
             photoSensitivity = data.optBoolean("photoSensitivity", current.photoSensitivity),
             shopkeeperClicks = data.optInt("shopkeeperClicks", current.shopkeeperClicks).coerceAtLeast(0),
@@ -159,6 +162,7 @@ object SaveCodec {
         put("muted", save.muted)
         put("musicVolume", save.musicVolume)
         put("sfxVolume", save.sfxVolume)
+        put("musicTrack", save.musicTrack)
         put("threeD", save.threeD)
         put("photoSensitivity", save.photoSensitivity)
         put("shopkeeperClicks", save.shopkeeperClicks)
@@ -224,6 +228,8 @@ object SaveCodec {
                 muted = data.optBoolean("muted", false),
                 musicVolume = data.optInt("musicVolume", 45).coerceIn(0, 100),
                 sfxVolume = data.optInt("sfxVolume", 32).coerceIn(0, 100),
+                musicTrack = data.optString("musicTrack", GameplayMusicTrack.Auto.id)
+                    .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id,
                 threeD = data.optBoolean("threeD", true),
                 photoSensitivity = data.optBoolean("photoSensitivity", false),
                 shopkeeperClicks = data.optInt("shopkeeperClicks", 0).coerceAtLeast(0),

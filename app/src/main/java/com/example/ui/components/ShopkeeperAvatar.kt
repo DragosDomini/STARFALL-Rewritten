@@ -21,14 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
@@ -56,6 +57,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.random.Random
+
+private class ShopkeeperPathCache {
+    val leftEyeClip = Path()
+    val rightEyeClip = Path()
+    val lashPath = Path()
+    val maskPath = Path()
+    val cavity = Path()
+    val tonguePath = Path()
+    val tongueHighlight = Path()
+    val leftFang = Path()
+    val rightFang = Path()
+    val upperLip = Path()
+    val lowerLip = Path()
+    val chinShadow = Path()
+    val mawPath = Path()
+    val jawClip = Path()
+}
 
 /**
  * Interactive shopkeeper portrait with:
@@ -84,8 +102,8 @@ fun ShopkeeperAvatar(
         0f
     }
 
-    // Natural smooth attack/release so syllables open cleanly and close softly in pauses
-    val smoothMouthOpen by animateFloatAsState(
+    // Natural smooth attack/release kept as State<Float> so mouth animation never recomposes the avatar
+    val smoothMouthOpenState: State<Float> = animateFloatAsState(
         targetValue = targetOpen,
         animationSpec = tween(
             durationMillis = if (targetOpen > 0.05f) 45 else 75,
@@ -93,6 +111,8 @@ fun ShopkeeperAvatar(
         ),
         label = "mouth_open_synced"
     )
+
+    val pathCache = remember { ShopkeeperPathCache() }
 
     // Realistic randomized blinking loop (0f = open, 1f = fully closed)
     val blinkProgress = remember { Animatable(0f) }
@@ -102,11 +122,9 @@ fun ShopkeeperAvatar(
         val rng = Random(System.currentTimeMillis())
         while (true) {
             delay(rng.nextLong(2600L, 5200L))
-            // Single blink
             blinkProgress.animateTo(1f, tween(70, easing = FastOutSlowInEasing))
             delay(35L)
             blinkProgress.animateTo(0f, tween(95, easing = FastOutSlowInEasing))
-            // Occasional natural double-blink
             if (rng.nextInt(5) == 0) {
                 delay(140L)
                 blinkProgress.animateTo(1f, tween(65, easing = FastOutSlowInEasing))
@@ -116,10 +134,13 @@ fun ShopkeeperAvatar(
         }
     }
 
-    val demonBitmap = if (showDemonArt) {
-        ImageBitmap.imageResource(id = R.drawable.img_shopkeeper_demon)
-    } else {
-        null
+    val resources = LocalContext.current.resources
+    val demonBitmap = remember(showDemonArt, resources) {
+        if (showDemonArt) {
+            ImageBitmap.imageResource(resources, R.drawable.img_shopkeeper_demon)
+        } else {
+            null
+        }
     }
 
     val borderColor = if (showDemonArt) ShopDemonBorder else CosmicBorderPrimary
@@ -151,7 +172,11 @@ fun ShopkeeperAvatar(
                     onTap()
                 }
             )
-            .scale(clickScale.value),
+            .graphicsLayer {
+                val s = clickScale.value
+                scaleX = s
+                scaleY = s
+            },
         contentAlignment = Alignment.Center
     ) {
         // Fixed 896:1200 portrait aspect ratio so facial overlays align pixel-for-pixel (NO BOUNCING)
@@ -169,24 +194,29 @@ fun ShopkeeperAvatar(
                 modifier = Modifier.fillMaxSize()
             )
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+            ) {
                 val w = size.width
                 val h = size.height
                 val blink = blinkProgress.value
+                val smoothMouthOpen = smoothMouthOpenState.value
 
                 if (!showDemonArt) {
                     if (smoothMouthOpen > 0.04f) {
-                        drawNormalTalkingMouth(w, h, smoothMouthOpen)
+                        drawNormalTalkingMouth(w, h, smoothMouthOpen, pathCache)
                     }
                     if (blink > 0.02f) {
-                        drawNormalBlink(w, h, blink)
+                        drawNormalBlink(w, h, blink, pathCache)
                     }
                 } else {
                     if (smoothMouthOpen > 0.04f && demonBitmap != null) {
-                        drawDemonTalkingJaw(w, h, smoothMouthOpen, demonBitmap)
+                        drawDemonTalkingJaw(w, h, smoothMouthOpen, demonBitmap, pathCache)
                     }
                     if (blink > 0.02f) {
-                        drawDemonBlink(w, h, blink)
+                        drawDemonBlink(w, h, blink, pathCache)
                     }
                 }
             }
@@ -207,21 +237,14 @@ fun ShopkeeperAvatar(
                     val barWidth = 3.5.dp.toPx()
                     val barSpacing = 2.5.dp.toPx()
                     val barColor = if (showDemonArt) Color(0xFFFF3060) else CosmicBorderPrimary
-                    val amp = smoothMouthOpen.coerceIn(0f, 1f)
-                    val heights = listOf(
-                        (0.22f + amp * 0.58f),
-                        (0.28f + amp * 0.72f),
-                        (0.20f + amp * 0.50f)
-                    )
-                    heights.forEachIndexed { idx, frac ->
-                        val hPx = (size.height * frac).coerceIn(2.5.dp.toPx(), size.height)
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(idx * (barWidth + barSpacing), size.height - hPx),
-                            size = Size(barWidth, hPx),
-                            cornerRadius = CornerRadius(2f, 2f)
-                        )
-                    }
+                    val amp = smoothMouthOpenState.value.coerceIn(0f, 1f)
+                    val corner = CornerRadius(2f, 2f)
+                    val h0 = (size.height * (0.22f + amp * 0.58f)).coerceIn(2.5.dp.toPx(), size.height)
+                    val h1 = (size.height * (0.28f + amp * 0.72f)).coerceIn(2.5.dp.toPx(), size.height)
+                    val h2 = (size.height * (0.20f + amp * 0.50f)).coerceIn(2.5.dp.toPx(), size.height)
+                    drawRoundRect(barColor, Offset(0f, size.height - h0), Size(barWidth, h0), corner)
+                    drawRoundRect(barColor, Offset(barWidth + barSpacing, size.height - h1), Size(barWidth, h1), corner)
+                    drawRoundRect(barColor, Offset((barWidth + barSpacing) * 2f, size.height - h2), Size(barWidth, h2), corner)
                 }
             }
         }
@@ -233,14 +256,20 @@ fun ShopkeeperAvatar(
  * so the dark glasses rims remain sharp and untouched.
  * Coordinates mapped directly from the 896x1200 illustration.
  */
-private fun DrawScope.drawNormalBlink(w: Float, h: Float, blink: Float) {
+private fun DrawScope.drawNormalBlink(
+    w: Float,
+    h: Float,
+    blink: Float,
+    cache: ShopkeeperPathCache
+) {
     val sx = w / 896f
     val sy = h / 1200f
     val ink = Color(0xFF0E0923)
     val strokeW = (5.0f * sx).coerceAtLeast(1.8f)
 
     // Left eye (viewer's left) — clipped to the exact almond eye opening inside the lens
-    val leftEyeClip = Path().apply {
+    val leftEyeClip = cache.leftEyeClip.apply {
+        reset()
         moveTo(318f * sx, 396f * sy)
         cubicTo(326f * sx, 360f * sy, 396f * sx, 358f * sy, 409f * sx, 402f * sy)
         cubicTo(380f * sx, 428f * sy, 338f * sx, 426f * sy, 318f * sx, 396f * sy)
@@ -259,13 +288,13 @@ private fun DrawScope.drawNormalBlink(w: Float, h: Float, blink: Float) {
             topLeft = Offset(312f * sx, topY),
             size = Size(104f * sx, (lidBottomY - topY).coerceAtLeast(1f))
         )
-        // Upper curved comic eyelid line sweeping smoothly downward
         val lashY = if (blink > 0.72f) {
             (395f + (blink - 0.72f) * 20f) * sy
         } else {
             lidBottomY
         }
-        val lashPath = Path().apply {
+        val lashPath = cache.lashPath.apply {
+            reset()
             moveTo(320f * sx, (lashY - 6f * sy))
             quadraticTo(364f * sx, lashY + (12f * blink) * sy, 408f * sx, lashY - 3f * sy)
         }
@@ -277,7 +306,8 @@ private fun DrawScope.drawNormalBlink(w: Float, h: Float, blink: Float) {
     }
 
     // Right eye (viewer's right) — clipped inside the lens
-    val rightEyeClip = Path().apply {
+    val rightEyeClip = cache.rightEyeClip.apply {
+        reset()
         moveTo(486f * sx, 402f * sy)
         cubicTo(499f * sx, 358f * sy, 569f * sx, 360f * sy, 577f * sx, 396f * sy)
         cubicTo(557f * sx, 426f * sy, 515f * sx, 428f * sy, 486f * sx, 402f * sy)
@@ -301,7 +331,8 @@ private fun DrawScope.drawNormalBlink(w: Float, h: Float, blink: Float) {
         } else {
             lidBottomY
         }
-        val lashPath = Path().apply {
+        val lashPath = cache.lashPath.apply {
+            reset()
             moveTo(487f * sx, lashY - 3f * sy)
             quadraticTo(531f * sx, lashY + (12f * blink) * sy, 575f * sx, lashY - 6f * sy)
         }
@@ -317,7 +348,12 @@ private fun DrawScope.drawNormalBlink(w: Float, h: Float, blink: Float) {
  * Draws a clean, comic-ink cat/fox talking mouth precisely aligned to the normal shopkeeper's
  * resting smile curve (corners at x=370 & 526, y=485; center dip at x=448, y=501).
  */
-private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
+private fun DrawScope.drawNormalTalkingMouth(
+    w: Float,
+    h: Float,
+    open: Float,
+    cache: ShopkeeperPathCache
+) {
     val sx = w / 896f
     val sy = h / 1200f
     val ink = Color(0xFF0E0923)
@@ -326,7 +362,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
 
     // Seamless muzzle cover matching the artist's sampled fur gradient (#9D7DD2 -> #9D7ED3)
     val maskBottomY = (534f + clamped * 6f) * sy
-    val maskPath = Path().apply {
+    val maskPath = cache.maskPath.apply {
+        reset()
         moveTo(362f * sx, 482f * sy)
         cubicTo(400f * sx, 474f * sy, 496f * sx, 474f * sy, 534f * sx, 482f * sy)
         cubicTo(528f * sx, maskBottomY, 492f * sx, maskBottomY + 4f * sy, 448f * sx, maskBottomY + 4f * sy)
@@ -352,7 +389,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
     val lowerY = apexY + jawDropPx
 
     // Open mouth interior shape (follows the exact cat `w` upper lip!)
-    val cavity = Path().apply {
+    val cavity = cache.cavity.apply {
+        reset()
         moveTo(leftX, cornerY)
         quadraticTo(408f * sx, 509f * sy, centerX, apexY)
         quadraticTo(488f * sx, 509f * sy, rightX, cornerY)
@@ -383,13 +421,15 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
         if (clamped > 0.18f) {
             val tongueRise = (clamped * 16f) * sy
             val tongueTop = lowerY - tongueRise + 4f * sy
-            val tonguePath = Path().apply {
+            val tonguePath = cache.tonguePath.apply {
+                reset()
                 moveTo(414f * sx, lowerY + 12f * sy)
                 quadraticTo(448f * sx, tongueTop, 482f * sx, lowerY + 12f * sy)
                 close()
             }
             drawPath(path = tonguePath, color = Color(0xFFD96488))
-            val tongueHighlight = Path().apply {
+            val tongueHighlight = cache.tongueHighlight.apply {
+                reset()
                 moveTo(426f * sx, lowerY + 8f * sy)
                 quadraticTo(448f * sx, tongueTop + 3.5f * sy, 470f * sx, lowerY + 8f * sy)
             }
@@ -403,7 +443,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
         // Cute small upper cat fangs tucked neatly along the upper lip
         if (clamped > 0.30f) {
             val fangLen = (clamped * 9.5f).coerceAtMost(8.5f) * sy
-            val leftFang = Path().apply {
+            val leftFang = cache.leftFang.apply {
+                reset()
                 moveTo(400f * sx, 500f * sy)
                 lineTo(405f * sx, 500f * sy + fangLen)
                 lineTo(410f * sx, 501f * sy)
@@ -412,7 +453,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
             drawPath(leftFang, Color(0xFFF7F4FF))
             drawPath(leftFang, ink, style = Stroke(width = (1.3f * sx).coerceAtLeast(0.8f)))
 
-            val rightFang = Path().apply {
+            val rightFang = cache.rightFang.apply {
+                reset()
                 moveTo(486f * sx, 501f * sy)
                 lineTo(491f * sx, 500f * sy + fangLen)
                 lineTo(496f * sx, 500f * sy)
@@ -424,7 +466,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
     }
 
     // Crisp outer comic ink border (drawn WITHOUT auto-closing so zero stray horizontal bar!)
-    val upperLip = Path().apply {
+    val upperLip = cache.upperLip.apply {
+        reset()
         moveTo(370f * sx, 485f * sy)
         quadraticTo(408f * sx, 509f * sy, centerX, apexY)
         quadraticTo(488f * sx, 509f * sy, 526f * sx, 485f * sy)
@@ -435,7 +478,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
         style = Stroke(width = inkWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    val lowerLip = Path().apply {
+    val lowerLip = cache.lowerLip.apply {
+        reset()
         moveTo(leftX + 1.5f * sx, cornerY + 2f * sy)
         cubicTo(
             leftX + 12f * sx, lowerY + 2f * sy,
@@ -463,7 +507,8 @@ private fun DrawScope.drawNormalTalkingMouth(w: Float, h: Float, open: Float) {
     )
 
     // Subtle under-lip shadow arc that shifts naturally with the jaw
-    val chinShadow = Path().apply {
+    val chinShadow = cache.chinShadow.apply {
+        reset()
         moveTo(432f * sx, lowerY + 12f * sy)
         quadraticTo(centerX, lowerY + 15.5f * sy, 464f * sx, lowerY + 12f * sy)
     }
@@ -482,7 +527,8 @@ private fun DrawScope.drawDemonTalkingJaw(
     w: Float,
     h: Float,
     open: Float,
-    bitmap: ImageBitmap
+    bitmap: ImageBitmap,
+    cache: ShopkeeperPathCache
 ) {
     val sx = w / 896f
     val sy = h / 1200f
@@ -490,7 +536,8 @@ private fun DrawScope.drawDemonTalkingJaw(
     val dropPx = (clamped * 20f) * sy
 
     // Deep dark cosmic-crimson maw revealed behind the shifted lower jaw
-    val mawPath = Path().apply {
+    val mawPath = cache.mawPath.apply {
+        reset()
         moveTo(346f * sx, 474f * sy)
         quadraticTo(410f * sx, 480f * sy, 478f * sx, 452f * sy)
         lineTo(482f * sx, 458f * sy + dropPx)
@@ -507,7 +554,8 @@ private fun DrawScope.drawDemonTalkingJaw(
     )
 
     // Clip his actual illustrated lower jaw, teeth, and chin beard and shift it smoothly downward
-    val jawClip = Path().apply {
+    val jawClip = cache.jawClip.apply {
+        reset()
         moveTo(334f * sx, 484f * sy)
         quadraticTo(372f * sx, 486f * sy, 412f * sx, 486f * sy)
         quadraticTo(452f * sx, 478f * sy, 486f * sx, 444f * sy)
@@ -531,14 +579,20 @@ private fun DrawScope.drawDemonTalkingJaw(
 /**
  * Draws slanted eyelids closing smoothly down over the demon shopkeeper's glowing amber eyes.
  */
-private fun DrawScope.drawDemonBlink(w: Float, h: Float, blink: Float) {
+private fun DrawScope.drawDemonBlink(
+    w: Float,
+    h: Float,
+    blink: Float,
+    cache: ShopkeeperPathCache
+) {
     val sx = w / 896f
     val sy = h / 1200f
     val ink = Color(0xFF1A0716)
     val strokeW = (4.2f * sx).coerceAtLeast(1.6f)
 
     // Left eye (viewer's left)
-    val leftEye = Path().apply {
+    val leftEye = cache.leftEyeClip.apply {
+        reset()
         moveTo(324f * sx, 362f * sy)
         quadraticTo(352f * sx, 350f * sy, 373f * sx, 374f * sy)
         quadraticTo(348f * sx, 392f * sy, 324f * sx, 362f * sy)
@@ -562,7 +616,8 @@ private fun DrawScope.drawDemonBlink(w: Float, h: Float, blink: Float) {
     }
 
     // Right eye (viewer's right)
-    val rightEye = Path().apply {
+    val rightEye = cache.rightEyeClip.apply {
+        reset()
         moveTo(436f * sx, 366f * sy)
         quadraticTo(462f * sx, 342f * sy, 491f * sx, 350f * sy)
         quadraticTo(468f * sx, 382f * sy, 436f * sx, 366f * sy)

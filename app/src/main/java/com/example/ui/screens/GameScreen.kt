@@ -441,12 +441,14 @@ private fun HudStatBox(
     highlight: Boolean = false
 ) {
     val borderColor = if (highlight) Color(0xFFB388FF) else Color(0xFF6546AA)
-    val accentBrush = Brush.verticalGradient(
-        listOf(
-            if (highlight) Color(0xFF261448) else Color(0xE6120A28),
-            Color(0xF0080414)
+    val accentBrush = remember(highlight) {
+        Brush.verticalGradient(
+            listOf(
+                if (highlight) Color(0xFF261448) else Color(0xE6120A28),
+                Color(0xF0080414)
+            )
         )
-    )
+    }
 
     Column(
         modifier = modifier
@@ -530,7 +532,8 @@ private fun GameOverOverlay(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Animated diagonal caution stripe behind card
+        // Animated diagonal caution stripe behind card (reused Path avoids GC churn)
+        val stripePath = remember { Path() }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -538,30 +541,29 @@ private fun GameOverOverlay(
                 .align(Alignment.Center)
         ) {
             val stripeW = 24.dp.toPx()
+            val h = size.height
             val shift = if (photoSensitivity) 0f else (cautionOffset / 48f) * (stripeW * 2f)
             var x = -stripeW * 4f + shift
             while (x < size.width + stripeW * 4f) {
-                val p1 = Path().apply {
-                    moveTo(x, size.height)
-                    lineTo(x + stripeW, size.height)
-                    lineTo(x + stripeW + size.height, 0f)
-                    lineTo(x + size.height, 0f)
-                    close()
-                }
-                drawPath(p1, color = CosmicRed)
+                stripePath.reset()
+                stripePath.moveTo(x, h)
+                stripePath.lineTo(x + stripeW, h)
+                stripePath.lineTo(x + stripeW + h, 0f)
+                stripePath.lineTo(x + h, 0f)
+                stripePath.close()
+                drawPath(stripePath, color = CosmicRed)
 
-                val p2 = Path().apply {
-                    moveTo(x + stripeW, size.height)
-                    lineTo(x + stripeW * 2f, size.height)
-                    lineTo(x + stripeW * 2f + size.height, 0f)
-                    lineTo(x + stripeW + size.height, 0f)
-                    close()
-                }
-                drawPath(p2, color = CautionDark)
+                stripePath.reset()
+                stripePath.moveTo(x + stripeW, h)
+                stripePath.lineTo(x + stripeW * 2f, h)
+                stripePath.lineTo(x + stripeW * 2f + h, 0f)
+                stripePath.lineTo(x + stripeW + h, 0f)
+                stripePath.close()
+                drawPath(stripePath, color = CautionDark)
                 x += stripeW * 2f
             }
             drawLine(CosmicRedBright, Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
-            drawLine(Color(0xFF7D0719), Offset(0f, size.height), Offset(size.width, size.height), 2.dp.toPx())
+            drawLine(Color(0xFF7D0719), Offset(0f, h), Offset(size.width, h), 2.dp.toPx())
         }
 
         Column(

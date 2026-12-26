@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.StarfallRoute
 import com.example.model.StarfallThemeOption
@@ -60,6 +61,11 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         viewModel.onAppPaused()
     }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.onAppResumed()
+    }
 }
 
 @Composable
@@ -75,6 +81,13 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
 
     val themeOption = remember(saveData.theme) {
         StarfallThemeOption.fromId(saveData.theme)
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    LaunchedEffect(currentRoute) {
+        viewModel.onScreenChanged(currentRoute)
     }
 
     LaunchedEffect(Unit) {
@@ -268,6 +281,7 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         onSfxToggle = { viewModel.setSfxEnabled(it) },
                         onMusicVolumeChange = { viewModel.setMusicVolume(it) },
                         onSfxVolumeChange = { viewModel.setSfxVolume(it) },
+                        onMusicTrackChange = { viewModel.setMusicTrack(it) },
                         onToggleMute = { viewModel.toggleMute() },
                         onThreeDToggle = { viewModel.setThreeDBlocks(it) },
                         onPhotoSensitivityToggle = { viewModel.setPhotoSensitivity(it) },
