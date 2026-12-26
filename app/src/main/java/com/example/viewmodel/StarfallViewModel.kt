@@ -12,6 +12,7 @@ import com.example.model.ActivePiece
 import com.example.model.BOARD_HEIGHT
 import com.example.model.BOARD_WIDTH
 import com.example.model.DialogueState
+import com.example.model.ShopkeeperReaction
 import com.example.model.GameSessionState
 import com.example.model.HighScoreEntry
 import com.example.model.PieceType
@@ -535,7 +536,12 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             currentClicks >= 25 -> peevedDialogue
             else -> normalDialogue
         }
-        say(pool.random())
+        val reaction = when {
+            isDemon -> ShopkeeperReaction.DEMON_SURGE
+            currentClicks >= 25 -> ShopkeeperReaction.PEEVED
+            else -> ShopkeeperReaction.GREET
+        }
+        say(pool.random(), reaction)
     }
 
     private fun triggerDemonModeUnlock() {
@@ -561,7 +567,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             "* The shopkeeper stares at you.\n\n" +
                 "\"...you did this.\"\n\n" +
                 "* The shopkeeper looks directly at the screen.\n\n" +
-                "\"Fine. Let us see how well you do now.\""
+                "\"Fine. Let us see how well you do now.\"",
+            ShopkeeperReaction.DEMON_SURGE
         )
     }
 
@@ -580,13 +587,13 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         if (option.id in save.ownedThemes) {
             updateAndPersist { it.copy(theme = option.id) }
             audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the theme.\n\n\"Already yours.\"")
+            say("* The shopkeeper gestures toward the theme.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
             return
         }
 
         if (save.stardust < option.cost) {
             audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random())
+            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
             return
         }
 
@@ -598,7 +605,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             )
         }
         audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"")
+        say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
     }
 
     private data class DialogueSegment(
@@ -650,12 +657,14 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     @Volatile
     private var voiceStartedForCurrentDialogue = false
+    private var reactionCounter = 0
 
-    private fun say(text: String) {
+    private fun say(text: String, reaction: ShopkeeperReaction = ShopkeeperReaction.GREET) {
         dialogueJob?.cancel()
         // Immediately cut off any currently playing voice line on every click
         audio.stopShopkeeperVoice()
         voiceStartedForCurrentDialogue = false
+        reactionCounter += 1
 
         val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
         val segments = parseDialogueSegments(text)
@@ -666,7 +675,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             displayedText = "",
             typing = true,
             isSpeaking = false,
-            voiceAmplitude = 0f
+            voiceAmplitude = 0f,
+            reactionToken = reactionCounter,
+            reactionType = reaction
         )
 
         dialogueJob = viewModelScope.launch {

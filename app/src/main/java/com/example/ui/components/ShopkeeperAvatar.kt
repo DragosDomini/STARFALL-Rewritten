@@ -15,21 +15,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -38,10 +36,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,36 +51,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.ShopkeeperReaction
 import com.example.ui.theme.CosmicBorderPrimary
 import com.example.ui.theme.ShopDemonBorder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
-private class ShopkeeperPathCache {
-    val leftEyeClip = Path()
-    val rightEyeClip = Path()
-    val lashPath = Path()
-    val maskPath = Path()
-    val cavity = Path()
-    val tonguePath = Path()
-    val tongueHighlight = Path()
-    val leftFang = Path()
-    val rightFang = Path()
-    val upperLip = Path()
-    val lowerLip = Path()
-    val chinShadow = Path()
-    val mawPath = Path()
-    val jawClip = Path()
-}
-
 /**
- * Interactive shopkeeper portrait with:
- * - Zero bouncing/shaking when speaking
- * - Realistic smooth blinking (randomized intervals, occasional double-blink)
- * - Audio-synced talking mouth strictly driven by real-time RMS voice amplitude
- *   (only active when quoted speech audio is playing, never during `* narration` lines)
+ * Interactive, living shopkeeper portrait with:
+ * - Natural breathing torso, gentle idle sway, and grounded paws inside a crisp stationary frame
+ * - Occasional lynx ear twitches, glancing eye gaze inside glasses, and soft lens sheen glint
+ * - Realistic smooth blinking (randomized intervals, occasional double-blink, mood-based squint)
+ * - Drifting cosmic stardust motes (normal) / rising glowing embers & pulsing horn/scar aura (demon)
+ * - Expressive event reactions (greet nod, purchase golden burst, equip shimmer, short glance,
+ *   peeved squint, demon surge)
+ * - ZERO bouncing/shaking tied to speech; talking mouth strictly follows real-time audio RMS
+ *   amplitude only when quoted speech audio is playing (never during `* narration` lines)
  */
 @Composable
 fun ShopkeeperAvatar(
@@ -90,7 +79,10 @@ fun ShopkeeperAvatar(
     voiceAmplitude: Float,
     photoSensitivity: Boolean,
     onTap: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPeeved: Boolean = false,
+    reactionToken: Int = 0,
+    reactionType: ShopkeeperReaction = ShopkeeperReaction.NONE
 ) {
     val coroutineScope = rememberCoroutineScope()
     val clickScale = remember { Animatable(1f) }
@@ -102,7 +94,7 @@ fun ShopkeeperAvatar(
         0f
     }
 
-    // Natural smooth attack/release kept as State<Float> so mouth animation never recomposes the avatar
+    // Smooth attack/release kept as State<Float> so mouth animation never recomposes the avatar
     val smoothMouthOpenState: State<Float> = animateFloatAsState(
         targetValue = targetOpen,
         animationSpec = tween(
@@ -113,6 +105,21 @@ fun ShopkeeperAvatar(
     )
 
     val pathCache = remember { ShopkeeperPathCache() }
+    val ambientMotes = remember(showDemonArt) { createAmbientMotes(showDemonArt) }
+    val burstSparks = remember { createBurstSparks() }
+
+    // Continuous 60–120fps animation clock read ONLY inside graphicsLayer & Canvas draw scopes
+    val animTimeSec = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(photoSensitivity) {
+        if (photoSensitivity) return@LaunchedEffect
+        var startNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (startNanos == 0L) startNanos = now
+                animTimeSec.floatValue = (now - startNanos) * 1e-9f
+            }
+        }
+    }
 
     // Realistic randomized blinking loop (0f = open, 1f = fully closed)
     val blinkProgress = remember { Animatable(0f) }
@@ -121,12 +128,12 @@ fun ShopkeeperAvatar(
         if (photoSensitivity) return@LaunchedEffect
         val rng = Random(System.currentTimeMillis())
         while (true) {
-            delay(rng.nextLong(2600L, 5200L))
+            delay(rng.nextLong(2400L, 4800L))
             blinkProgress.animateTo(1f, tween(70, easing = FastOutSlowInEasing))
             delay(35L)
             blinkProgress.animateTo(0f, tween(95, easing = FastOutSlowInEasing))
-            if (rng.nextInt(5) == 0) {
-                delay(140L)
+            if (rng.nextInt(4) == 0) {
+                delay(130L)
                 blinkProgress.animateTo(1f, tween(65, easing = FastOutSlowInEasing))
                 delay(25L)
                 blinkProgress.animateTo(0f, tween(85, easing = FastOutSlowInEasing))
@@ -134,7 +141,238 @@ fun ShopkeeperAvatar(
         }
     }
 
+    // Living eye gaze (glances at shop stand, checks counter, looks directly at user when speaking)
+    val gazeX = remember { Animatable(0f) }
+    val gazeY = remember { Animatable(0f) }
+    LaunchedEffect(photoSensitivity, showDemonArt, isSpeaking) {
+        if (photoSensitivity || showDemonArt || isSpeaking) {
+            // Attentive direct eye contact while speaking
+            launch { gazeX.animateTo(0f, tween(180, easing = FastOutSlowInEasing)) }
+            launch { gazeY.animateTo(0f, tween(180, easing = FastOutSlowInEasing)) }
+            return@LaunchedEffect
+        }
+        val rng = Random(System.currentTimeMillis() xor 0x51A7L)
+        while (true) {
+            delay(rng.nextLong(1900L, 4200L))
+            val pick = rng.nextInt(5)
+            val (tx, ty) = when (pick) {
+                0 -> 0.85f to 0.15f    // Glance toward the shop stand / items
+                1 -> -0.75f to 0.05f   // Glance thoughtfully to the left
+                2 -> 0.15f to 0.65f    // Check the counter / Stardust
+                3 -> 0.65f to 0.45f    // Check shelf lower-right
+                else -> 0f to 0f       // Look warmly back at player
+            }
+            launch { gazeX.animateTo(tx, tween(260, easing = FastOutSlowInEasing)) }
+            launch { gazeY.animateTo(ty, tween(260, easing = FastOutSlowInEasing)) }
+            delay(rng.nextLong(900L, 1900L))
+            launch { gazeX.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) }
+            launch { gazeY.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) }
+        }
+    }
+
+    // Occasional organic lynx ear twitches
+    val leftEarAngle = remember { Animatable(0f) }
+    val rightEarAngle = remember { Animatable(0f) }
+    LaunchedEffect(photoSensitivity, showDemonArt) {
+        leftEarAngle.snapTo(0f)
+        rightEarAngle.snapTo(0f)
+        if (photoSensitivity || showDemonArt) return@LaunchedEffect
+        val rng = Random(System.currentTimeMillis() xor 0x3A19L)
+        while (true) {
+            delay(rng.nextLong(3800L, 7600L))
+            when (rng.nextInt(3)) {
+                0 -> {
+                    leftEarAngle.animateTo(-5.5f, tween(75, easing = FastOutSlowInEasing))
+                    leftEarAngle.animateTo(1.8f, tween(95, easing = FastOutSlowInEasing))
+                    leftEarAngle.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
+                }
+                1 -> {
+                    rightEarAngle.animateTo(5.5f, tween(75, easing = FastOutSlowInEasing))
+                    rightEarAngle.animateTo(-1.8f, tween(95, easing = FastOutSlowInEasing))
+                    rightEarAngle.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
+                }
+                else -> {
+                    launch {
+                        leftEarAngle.animateTo(-3.8f, tween(80, easing = FastOutSlowInEasing))
+                        leftEarAngle.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                    }
+                    rightEarAngle.animateTo(3.8f, tween(80, easing = FastOutSlowInEasing))
+                    rightEarAngle.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
+
+    // Subtle periodic glasses sheen sweep
+    val glassesSweep = remember { Animatable(-0.2f) }
+    LaunchedEffect(photoSensitivity, showDemonArt) {
+        glassesSweep.snapTo(-0.2f)
+        if (photoSensitivity || showDemonArt) return@LaunchedEffect
+        while (true) {
+            delay(6800L)
+            glassesSweep.snapTo(0f)
+            glassesSweep.animateTo(1f, tween(920, easing = FastOutSlowInEasing))
+            glassesSweep.snapTo(-0.2f)
+        }
+    }
+
+    // Mood-based resting eyelid squint (peeved = slightly unimpressed half-lid)
+    val reactionSquint = remember { Animatable(0f) }
+    val baseSquint = if (!showDemonArt && isPeeved) 0.18f else 0f
+    val squintState = animateFloatAsState(
+        targetValue = baseSquint,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "mood_squint"
+    )
+
+    // Event-driven shopkeeper reactions (independent of voice amplitude!)
+    val reactionNodY = remember { Animatable(0f) }
+    val reactionTiltDeg = remember { Animatable(0f) }
+    val reactionBurst = remember { Animatable(0f) }
+    val reactionGlow = remember { Animatable(0f) }
+
+    LaunchedEffect(reactionToken) {
+        if (reactionToken == 0 || photoSensitivity) return@LaunchedEffect
+        when (reactionType) {
+            ShopkeeperReaction.PURCHASE -> {
+                launch {
+                    reactionBurst.snapTo(0f)
+                    reactionBurst.animateTo(1f, tween(950, easing = LinearEasing))
+                    reactionBurst.snapTo(0f)
+                }
+                launch {
+                    reactionGlow.snapTo(1f)
+                    reactionGlow.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    // Happy attentive nod + slight ear perk
+                    reactionNodY.animateTo(0.015f, tween(130, easing = FastOutSlowInEasing))
+                    reactionNodY.animateTo(-0.006f, tween(150, easing = FastOutSlowInEasing))
+                    reactionNodY.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                }
+                if (!showDemonArt) {
+                    launch {
+                        glassesSweep.snapTo(0f)
+                        glassesSweep.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+                        glassesSweep.snapTo(-0.2f)
+                    }
+                    launch {
+                        leftEarAngle.animateTo(-5f, tween(90, easing = FastOutSlowInEasing))
+                        leftEarAngle.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        rightEarAngle.animateTo(5f, tween(90, easing = FastOutSlowInEasing))
+                        rightEarAngle.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+            ShopkeeperReaction.EQUIP -> {
+                launch {
+                    reactionBurst.snapTo(0f)
+                    reactionBurst.animateTo(1f, tween(800, easing = LinearEasing))
+                    reactionBurst.snapTo(0f)
+                }
+                launch {
+                    reactionGlow.snapTo(0.7f)
+                    reactionGlow.animateTo(0f, tween(650, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    reactionNodY.animateTo(0.011f, tween(120, easing = FastOutSlowInEasing))
+                    reactionNodY.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                }
+                if (!showDemonArt) {
+                    launch {
+                        glassesSweep.snapTo(0f)
+                        glassesSweep.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
+                        glassesSweep.snapTo(-0.2f)
+                    }
+                }
+            }
+            ShopkeeperReaction.SHORT -> {
+                // Skeptical brief side-glance + slight head tilt + subtle squint
+                launch {
+                    reactionTiltDeg.animateTo(-1.3f, tween(150, easing = FastOutSlowInEasing))
+                    delay(260L)
+                    reactionTiltDeg.animateTo(0.6f, tween(180, easing = FastOutSlowInEasing))
+                    reactionTiltDeg.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+                }
+                if (!showDemonArt) {
+                    launch {
+                        reactionSquint.animateTo(0.18f, tween(140, easing = FastOutSlowInEasing))
+                        delay(420L)
+                        reactionSquint.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        gazeX.animateTo(0.75f, tween(140, easing = FastOutSlowInEasing))
+                        delay(280L)
+                        gazeX.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+            ShopkeeperReaction.PEEVED -> {
+                // Crisp unimpressed blink + subtle annoyed tilt away
+                launch {
+                    reactionTiltDeg.animateTo(1.2f, tween(160, easing = FastOutSlowInEasing))
+                    delay(220L)
+                    reactionTiltDeg.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    blinkProgress.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+                    delay(75L)
+                    blinkProgress.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
+                }
+                if (!showDemonArt) {
+                    launch {
+                        reactionSquint.animateTo(0.16f, tween(120, easing = FastOutSlowInEasing))
+                        delay(500L)
+                        reactionSquint.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+            ShopkeeperReaction.GREET -> {
+                launch {
+                    reactionBurst.snapTo(0f)
+                    reactionBurst.animateTo(1f, tween(700, easing = LinearEasing))
+                    reactionBurst.snapTo(0f)
+                }
+                launch {
+                    reactionNodY.animateTo(0.009f, tween(115, easing = FastOutSlowInEasing))
+                    reactionNodY.animateTo(0f, tween(165, easing = FastOutSlowInEasing))
+                }
+                if (!showDemonArt) {
+                    launch {
+                        leftEarAngle.animateTo(-4.2f, tween(80, easing = FastOutSlowInEasing))
+                        leftEarAngle.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+            ShopkeeperReaction.DEMON_SURGE -> {
+                launch {
+                    reactionBurst.snapTo(0f)
+                    reactionBurst.animateTo(1f, tween(980, easing = LinearEasing))
+                    reactionBurst.snapTo(0f)
+                }
+                launch {
+                    reactionGlow.snapTo(1f)
+                    reactionGlow.animateTo(0f, tween(1100, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    reactionTiltDeg.animateTo(-1.1f, tween(180, easing = FastOutSlowInEasing))
+                    reactionTiltDeg.animateTo(0f, tween(360, easing = FastOutSlowInEasing))
+                }
+            }
+            ShopkeeperReaction.NONE -> Unit
+        }
+    }
+
     val resources = LocalContext.current.resources
+    val normalBitmap = remember(showDemonArt, resources) {
+        if (!showDemonArt) {
+            ImageBitmap.imageResource(resources, R.drawable.img_shopkeeper_normal)
+        } else {
+            null
+        }
+    }
     val demonBitmap = remember(showDemonArt, resources) {
         if (showDemonArt) {
             ImageBitmap.imageResource(resources, R.drawable.img_shopkeeper_demon)
@@ -142,9 +380,17 @@ fun ShopkeeperAvatar(
             null
         }
     }
+    val sampledColors = remember(normalBitmap) {
+        sampleNormalPortraitColors(normalBitmap)
+    }
 
-    val borderColor = if (showDemonArt) ShopDemonBorder else CosmicBorderPrimary
+    val borderColor = when {
+        showDemonArt -> ShopDemonBorder
+        isPeeved -> Color(0xFFA054E8)
+        else -> CosmicBorderPrimary
+    }
     val shadowColor = if (showDemonArt) Color(0xFFC838FF) else Color(0xFF6E40EC)
+    val frameBgColor = if (showDemonArt) Color(0xFF0A030E) else sampledColors.bgTopCorner
 
     Box(
         modifier = modifier
@@ -156,9 +402,10 @@ fun ShopkeeperAvatar(
                 spotColor = shadowColor
             )
             .clip(RoundedCornerShape(22.dp))
+            .background(frameBgColor)
             .border(
                 width = 1.5.dp,
-                color = borderColor.copy(alpha = if (isSpeaking) 0.95f else 0.7f),
+                color = borderColor.copy(alpha = if (isSpeaking) 0.95f else 0.72f),
                 shape = RoundedCornerShape(22.dp)
             )
             .clickable(
@@ -179,11 +426,33 @@ fun ShopkeeperAvatar(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Fixed 896:1200 portrait aspect ratio so facial overlays align pixel-for-pixel (NO BOUNCING)
+        // Fixed 896:1200 portrait aspect ratio so facial overlays stay pixel-locked at all times.
+        // Gentle idle breathing & posture sway live here (NEVER tied to voiceAmplitude!).
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(896f / 1200f)
+                .graphicsLayer {
+                    if (!photoSensitivity) {
+                        val t = animTimeSec.floatValue
+                        val breathSpeed = if (showDemonArt) 1.38f else 1.75f
+                        val breathWave = sin(t * breathSpeed)
+                        val swaySpeed = if (showDemonArt) 0.58f else 0.72f
+                        val swayWave = sin(t * swaySpeed + 0.9f)
+                        // Dampen idle sway gently while speaking for poised eye contact (zero bounce!)
+                        val swayDamp = if (isSpeaking) 0.30f else 1f
+                        // Slight base overscale keeps edges seamlessly filled during sway/tilt
+                        val baseScale = 1.022f
+                        val breathScaleY = if (showDemonArt) 0.017f else 0.013f
+                        val breathScaleX = if (showDemonArt) 0.010f else 0.006f
+                        transformOrigin = TransformOrigin(0.5f, 0.99f)
+                        scaleX = baseScale + breathWave * breathScaleX
+                        scaleY = baseScale + breathWave * breathScaleY
+                        rotationZ = swayWave * 0.45f * swayDamp + reactionTiltDeg.value
+                        translationX = swayWave * 2.5f * swayDamp
+                        translationY = reactionNodY.value * size.height
+                    }
+                }
         ) {
             Image(
                 painter = painterResource(
@@ -201,50 +470,105 @@ fun ShopkeeperAvatar(
             ) {
                 val w = size.width
                 val h = size.height
-                val blink = blinkProgress.value
+                val t = animTimeSec.floatValue
+                val breathSpeed = if (showDemonArt) 1.38f else 1.75f
+                val breath01 = 0.5f + 0.5f * sin(t * breathSpeed)
+                val rawBlink = blinkProgress.value
                 val smoothMouthOpen = smoothMouthOpenState.value
+                val glow = reactionGlow.value
 
                 if (!showDemonArt) {
+                    // 1. Subtle counter-top rim glow grounding his paws
+                    drawCounterRimGlow(w, h, breath01, isPeeved, isDemon, glow)
+
+                    // 2. Drifting cosmic stardust sparkles along the portrait flanks & arch
+                    if (!photoSensitivity) {
+                        drawAmbientMotes(w, h, t, ambientMotes, isDemon = false, cache = pathCache)
+                    }
+
+                    // 3. Organic occasional lynx ear twitches
+                    if (normalBitmap != null && !photoSensitivity) {
+                        drawNormalEarTwitches(
+                            w = w,
+                            h = h,
+                            leftDeg = leftEarAngle.value,
+                            rightDeg = rightEarAngle.value,
+                            bitmap = normalBitmap,
+                            sampled = sampledColors,
+                            cache = pathCache
+                        )
+                    }
+
+                    // 4. Live eye gaze tracking inside his round glasses
+                    if (normalBitmap != null && !photoSensitivity) {
+                        drawNormalEyeGaze(
+                            w = w,
+                            h = h,
+                            gazeX = gazeX.value,
+                            gazeY = gazeY.value,
+                            bitmap = normalBitmap,
+                            sampled = sampledColors,
+                            cache = pathCache
+                        )
+                    }
+
+                    // 5. Audio-synced talking mouth (strictly driven by real speech audio)
                     if (smoothMouthOpen > 0.04f) {
                         drawNormalTalkingMouth(w, h, smoothMouthOpen, pathCache)
                     }
-                    if (blink > 0.02f) {
-                        drawNormalBlink(w, h, blink, pathCache)
+
+                    // 6. Smooth blinking eyelids + mood-based resting squint (peeved / skeptical)
+                    val effectiveBlink = maxOf(rawBlink, maxOf(squintState.value, reactionSquint.value))
+                    if (effectiveBlink > 0.02f) {
+                        drawNormalBlink(w, h, effectiveBlink, pathCache)
+                    }
+
+                    // 7. Delicate diagonal sheen gliding across both round glasses lenses
+                    if (!photoSensitivity) {
+                        drawGlassesGlint(w, h, glassesSweep.value, pathCache)
                     }
                 } else {
+                    // 1. Counter/bottom cosmic purple rim light
+                    drawCounterRimGlow(w, h, breath01, isPeeved = false, isDemon = true, purchaseGlow = glow)
+
+                    // 2. Pulsing horn crown blooms, glowing cosmic veins, and amber eye shimmer
+                    if (!photoSensitivity) {
+                        drawDemonLivingAura(
+                            w = w,
+                            h = h,
+                            breathPhase = t * breathSpeed,
+                            surge = glow,
+                            mouthOpen = smoothMouthOpen,
+                            cache = pathCache
+                        )
+                    }
+
+                    // 3. Rising glowing amber-violet cosmic embers
+                    if (!photoSensitivity) {
+                        drawAmbientMotes(w, h, t, ambientMotes, isDemon = true, cache = pathCache)
+                    }
+
+                    // 4. Audio-synced hinged lower jaw
                     if (smoothMouthOpen > 0.04f && demonBitmap != null) {
                         drawDemonTalkingJaw(w, h, smoothMouthOpen, demonBitmap, pathCache)
                     }
-                    if (blink > 0.02f) {
-                        drawDemonBlink(w, h, blink, pathCache)
+
+                    // 5. Smooth slanted eyelids over amber eyes
+                    if (rawBlink > 0.02f) {
+                        drawDemonBlink(w, h, rawBlink, pathCache)
                     }
                 }
-            }
-        }
 
-        // Audio-reactive equalizer badge (only visible while spoken voice audio is playing)
-        if (isSpeaking && !photoSensitivity) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xD90D061A))
-                    .border(1.2.dp, borderColor.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Canvas(modifier = Modifier.size(22.dp, 14.dp)) {
-                    val barWidth = 3.5.dp.toPx()
-                    val barSpacing = 2.5.dp.toPx()
-                    val barColor = if (showDemonArt) Color(0xFFFF3060) else CosmicBorderPrimary
-                    val amp = smoothMouthOpenState.value.coerceIn(0f, 1f)
-                    val corner = CornerRadius(2f, 2f)
-                    val h0 = (size.height * (0.22f + amp * 0.58f)).coerceIn(2.5.dp.toPx(), size.height)
-                    val h1 = (size.height * (0.28f + amp * 0.72f)).coerceIn(2.5.dp.toPx(), size.height)
-                    val h2 = (size.height * (0.20f + amp * 0.50f)).coerceIn(2.5.dp.toPx(), size.height)
-                    drawRoundRect(barColor, Offset(0f, size.height - h0), Size(barWidth, h0), corner)
-                    drawRoundRect(barColor, Offset(barWidth + barSpacing, size.height - h1), Size(barWidth, h1), corner)
-                    drawRoundRect(barColor, Offset((barWidth + barSpacing) * 2f, size.height - h2), Size(barWidth, h2), corner)
+                // Event-driven celebratory/dramatic sparkle burst (purchase, equip, greet, demon surge)
+                if (!photoSensitivity && reactionBurst.value > 0.001f) {
+                    drawReactionBurst(
+                        w = w,
+                        h = h,
+                        progress = reactionBurst.value,
+                        reaction = reactionType,
+                        sparks = burstSparks,
+                        cache = pathCache
+                    )
                 }
             }
         }

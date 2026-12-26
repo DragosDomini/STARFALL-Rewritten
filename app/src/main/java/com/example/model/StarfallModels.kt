@@ -162,13 +162,25 @@ data class GameSessionState(
     }
 }
 
+enum class ShopkeeperReaction {
+    NONE,
+    GREET,
+    PURCHASE,
+    EQUIP,
+    SHORT,
+    PEEVED,
+    DEMON_SURGE
+}
+
 data class DialogueState(
     val visible: Boolean = false,
     val fullText: String = "",
     val displayedText: String = "",
     val typing: Boolean = false,
     val isSpeaking: Boolean = false,
-    val voiceAmplitude: Float = 0f
+    val voiceAmplitude: Float = 0f,
+    val reactionToken: Int = 0,
+    val reactionType: ShopkeeperReaction = ShopkeeperReaction.NONE
 )
 
 sealed class StarfallRoute(val route: String) {

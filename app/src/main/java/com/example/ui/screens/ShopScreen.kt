@@ -174,6 +174,9 @@ fun ShopScreen(
                         isSpeaking = dialogueState.isSpeaking,
                         voiceAmplitude = dialogueState.voiceAmplitude,
                         photoSensitivity = saveData.photoSensitivity,
+                        isPeeved = isPeeved,
+                        reactionToken = dialogueState.reactionToken,
+                        reactionType = dialogueState.reactionType,
                         onTap = onTapShopkeeper,
                         modifier = mod
                     )
