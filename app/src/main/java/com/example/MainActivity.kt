@@ -77,7 +77,6 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
     val saveData by viewModel.saveState.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val dialogueState by viewModel.dialogueState.collectAsStateWithLifecycle()
-    val blurpleFlashToken by viewModel.blurpleFlashToken.collectAsStateWithLifecycle()
 
     val themeOption = remember(saveData.theme) {
         StarfallThemeOption.fromId(saveData.theme)
@@ -246,7 +245,6 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     ShopScreen(
                         saveData = saveData,
                         dialogueState = dialogueState,
-                        blurpleFlashToken = blurpleFlashToken,
                         onBack = {
                             viewModel.dismissDialogue()
                             viewModel.playMenuSfx()
@@ -254,7 +252,6 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         },
                         onTapShopkeeper = { viewModel.tapShopkeeper() },
                         onBuyOrEquipTheme = { viewModel.buyOrEquipTheme(it) },
-                        onToggleDemonMode = { viewModel.toggleDemonMode() },
                         onDialogueContinue = { viewModel.onDialogueContinue() }
                     )
                 }

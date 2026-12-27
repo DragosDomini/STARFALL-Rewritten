@@ -54,9 +54,6 @@
     <string name="shop_credit_prefix">made with love by: </string>
     <string name="shop_credit_author">CyndyrAeternum</string>
     <string name="shopkeeper_desc">Cosmic Nekodragon shopkeeper</string>
-    <string name="demon_mode_label">DEMON MODE</string>
-    <string name="demon_unlocked">UNLOCKED</string>
-    <string name="demon_active">ACTIVE</string>
     <string name="theme_free">FREE</string>
     <string name="theme_owned">OWNED</string>
     <string name="theme_equipped">EQUIPPED</string>

@@ -40,12 +40,6 @@ val CautionDark = Color(0xFF26020A)
 val ShopPeevedGlow = Color(0x559B36E9)
 val ShopPeevedBgTop = Color(0xDD16081F)
 val ShopPeevedBgBottom = Color(0xDD200924)
-val ShopDemonGlow = Color(0x88A632D8)
-val ShopDemonBgTop = Color(0xE826072F)
-val ShopDemonBgBottom = Color(0xFA12051C)
-val ShopDemonBorder = Color(0xFFC64CFF)
-val ShopDemonButtonTop = Color(0xFF55106B)
-val ShopDemonButtonBottom = Color(0xFF23072D)
 
 // Starlight Gold / Stardust accent
 val StardustGold = Color(0xFFFFE15B)

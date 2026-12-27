@@ -31,7 +31,6 @@ enum class SfxType(val resId: Int) {
     PAUSE(R.raw.sfx_pause),
     GAME_OVER(R.raw.sfx_game_over),
     DIALOGUE(R.raw.sfx_dialogue),
-    DEMON_LAUGH(R.raw.sfx_demon_laugh),
     VOICE_WELCOME(R.raw.sfx_voice_welcome),
     VOICE_TAKE_YOUR_TIME(R.raw.sfx_voice_take_your_time),
     VOICE_SEE_ANYTHING(R.raw.sfx_voice_see_anything),
@@ -42,9 +41,7 @@ enum class SfxType(val resId: Int) {
     VOICE_ACTUALLY_BUY(R.raw.sfx_voice_actually_buy),
     VOICE_MMMM_RICHER(R.raw.sfx_voice_mmmm_richer),
     VOICE_LITTLE_SHORT(R.raw.sfx_voice_little_short),
-    VOICE_NOT_ENOUGH(R.raw.sfx_voice_not_enough_stardust),
-    VOICE_YOU_DID_THIS(R.raw.sfx_voice_you_did_this),
-    VOICE_LETS_SEE(R.raw.sfx_voice_lets_see)
+    VOICE_NOT_ENOUGH(R.raw.sfx_voice_not_enough_stardust)
 }
 
 class StarfallAudioEngine(private val context: Context) {
@@ -56,7 +53,6 @@ class StarfallAudioEngine(private val context: Context) {
     private var currentMusicMode: MusicMode = MusicMode.NONE
     private var selectedGameplayTrack: GameplayMusicTrack = GameplayMusicTrack.Auto
     private var gameplayAutoIndex: Int = 0
-    private var demonShopActive: Boolean = false
     private val musicTransitionGen = AtomicInteger(0)
     private val musicLock = Any()
 
@@ -243,7 +239,7 @@ class StarfallAudioEngine(private val context: Context) {
         }.getOrNull()
     }
 
-    fun playShopkeeperVoice(type: SfxType, isDemon: Boolean, onFinished: (() -> Unit)? = null) {
+    fun playShopkeeperVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
         stopShopkeeperVoice()
         if (!sfxEnabled || muted || sfxVolume <= 0f) {
             onFinished?.invoke()
@@ -261,11 +257,7 @@ class StarfallAudioEngine(private val context: Context) {
                     if (voiceGeneration.get() != myGen) return@execute
 
                 val totalFrames = voice.samples.size / voice.channels
-                val effectiveSampleRate = if (isDemon) {
-                    (voice.sampleRate * 0.62f).toInt().coerceAtLeast(8000)
-                } else {
-                    voice.sampleRate
-                }
+                val effectiveSampleRate = voice.sampleRate
                 val channelConfig = if (voice.channels >= 2) {
                     AudioFormat.CHANNEL_OUT_STEREO
                 } else {
@@ -398,11 +390,9 @@ class StarfallAudioEngine(private val context: Context) {
         }
     }
 
-    fun setMusicMode(mode: MusicMode, isDemonShop: Boolean = false) {
+    fun setMusicMode(mode: MusicMode) {
         val modeChanged = mode != currentMusicMode
-        val demonChanged = isDemonShop != demonShopActive
         currentMusicMode = mode
-        demonShopActive = isDemonShop
 
         if (mode == MusicMode.NONE) {
             shouldPlayMusic = false
@@ -418,12 +408,6 @@ class StarfallAudioEngine(private val context: Context) {
             return
         }
 
-        if (mode == MusicMode.SHOP && !modeChanged && demonChanged) {
-            synchronized(musicLock) {
-                applyShopPlaybackParams(musicPlayer, isDemonShop)
-            }
-        }
-
         val targetRes = resolveMusicResId(mode)
         if (modeChanged || currentMusicResId != targetRes) {
             startMusicInternal(forceResId = targetRes)
@@ -434,7 +418,7 @@ class StarfallAudioEngine(private val context: Context) {
 
     fun setGameplayMusicActive(active: Boolean) {
         if (active) {
-            setMusicMode(MusicMode.GAMEPLAY, isDemonShop = false)
+            setMusicMode(MusicMode.GAMEPLAY)
         } else {
             shouldPlayMusic = false
             pauseMusic()
@@ -451,15 +435,6 @@ class StarfallAudioEngine(private val context: Context) {
             GameplayMusicTrack.GlassHorizon -> R.raw.music_gameplay_zenith
         }
         MusicMode.NONE -> R.raw.music_menu
-    }
-
-    private fun applyShopPlaybackParams(mp: MediaPlayer?, isDemon: Boolean) {
-        if (mp == null) return
-        runCatching {
-            val speed = if (isDemon && currentMusicMode == MusicMode.SHOP) 0.78f else 1.0f
-            val pitch = if (isDemon && currentMusicMode == MusicMode.SHOP) 0.76f else 1.0f
-            mp.playbackParams = mp.playbackParams.setSpeed(speed).setPitch(pitch)
-        }
     }
 
     fun pauseMusic() {
@@ -508,7 +483,6 @@ class StarfallAudioEngine(private val context: Context) {
             val existing = musicPlayer
             if (existing != null && currentMusicResId == targetRes) {
                 runCatching {
-                    applyShopPlaybackParams(existing, demonShopActive)
                     existing.setVolume(musicVolume, musicVolume)
                     if (!existing.isPlaying) {
                         existing.start()
@@ -563,7 +537,6 @@ class StarfallAudioEngine(private val context: Context) {
                             }
                         }
                     }
-                    applyShopPlaybackParams(this, demonShopActive)
                     start()
                 }
             }.getOrNull() ?: return@execute

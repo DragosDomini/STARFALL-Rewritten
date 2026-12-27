@@ -3,13 +3,6 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,14 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,30 +60,21 @@ import com.example.model.StarfallThemeOption
 import com.example.ui.components.CosmicBackRow
 import com.example.ui.components.CosmicButton
 import com.example.ui.components.CosmicButtonStyle
-import com.example.ui.theme.CosmicBlurple
 import com.example.ui.theme.CosmicBorder
 import com.example.ui.theme.CosmicMuted
 import com.example.ui.theme.CosmicOwned
 import com.example.ui.theme.CosmicText
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ShopDemonBgBottom
-import com.example.ui.theme.ShopDemonBgTop
-import com.example.ui.theme.ShopDemonBorder
-import com.example.ui.theme.ShopPeevedBgBottom
-import com.example.ui.theme.ShopPeevedBgTop
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.StardustGold
-import kotlin.math.roundToInt
 
 @Composable
 fun ShopScreen(
     saveData: SaveData,
     dialogueState: DialogueState,
-    blurpleFlashToken: Int,
     onBack: () -> Unit,
     onTapShopkeeper: () -> Unit,
     onBuyOrEquipTheme: (StarfallThemeOption) -> Unit,
-    onToggleDemonMode: () -> Unit,
     onDialogueContinue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -101,37 +82,22 @@ fun ShopScreen(
 
     val context = LocalContext.current
     val isPeeved = saveData.shopkeeperClicks >= 25
-    val isDemon = saveData.demonModeUnlocked && saveData.demonMode
-    val showDemonArt = saveData.demonModeUnlocked
 
-    // Blurple flash triggered at click 66 (skipped in photo sensitivity mode)
-    val flashAlpha = remember { Animatable(0f) }
-    LaunchedEffect(blurpleFlashToken) {
-        if (blurpleFlashToken > 0 && !saveData.photoSensitivity) {
-            flashAlpha.snapTo(0f)
-            flashAlpha.animateTo(0.95f, tween(90))
-            flashAlpha.animateTo(0f, tween(360))
-        }
-    }
-
-    val sceneBrush = remember(showDemonArt, isPeeved) {
-        when {
-            showDemonArt -> Brush.verticalGradient(listOf(ShopDemonBgTop, ShopDemonBgBottom))
-            isPeeved -> Brush.verticalGradient(listOf(ShopPeevedBgTop, ShopPeevedBgBottom))
-            else -> Brush.verticalGradient(listOf(Color(0xCC0B0617), Color(0xDD12091F)))
+    val sceneBrush = remember(isPeeved) {
+        if (isPeeved) {
+            Brush.verticalGradient(listOf(Color(0x8E160828), Color(0xC612061E)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0x5A0A0616), Color(0xA8110820)))
         }
     }
     val standBrush = remember {
-        Brush.verticalGradient(listOf(Color(0xEF24113F), Color(0xF20D0818)))
+        Brush.verticalGradient(listOf(Color(0xD6211136), Color(0xE80C0716)))
     }
     val dialogueBrush = remember {
         Brush.verticalGradient(listOf(Color(0xFA130B25), Color(0xFA090611)))
     }
-    val sceneBorder = when {
-        showDemonArt -> ShopDemonBorder
-        isPeeved -> Color(0x999B36E9)
-        else -> Color(0x776246A0)
-    }
+    val sceneBorder = if (isPeeved) Color(0x999B36E9) else Color(0x88C8A16E)
+    val standBorder = Color(0x99B48C66)
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -155,28 +121,40 @@ fun ShopScreen(
                     .fillMaxWidth()
                     .widthIn(max = 980.dp)
                     .shadow(
-                        elevation = if (showDemonArt && !saveData.photoSensitivity) 24.dp else 16.dp,
+                        elevation = 16.dp,
                         shape = RoundedCornerShape(28.dp),
                         ambientColor = Color.Black,
-                        spotColor = if (showDemonArt) Color(0xFFB33CFF) else Color(0xFF5F3BDC)
+                        spotColor = Color(0xFF5F3BDC)
                     )
                     .clip(RoundedCornerShape(28.dp))
-                    .background(sceneBrush)
-                    .border(1.dp, sceneBorder, RoundedCornerShape(28.dp))
-                    .padding(20.dp)
+                    .border(1.2.dp, sceneBorder, RoundedCornerShape(28.dp))
             ) {
+                // Cozy cosmic curio shop interior backdrop (shelves, bottled galaxies, lanterns, window)
+                Image(
+                    painter = painterResource(id = R.drawable.img_cosmic_shop_bg),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(sceneBrush)
+                )
                 val isWide = maxWidth >= 680.dp
+                Box(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
 
                 val shopkeeperContent: @Composable (Modifier) -> Unit = { mod ->
                     com.example.ui.components.ShopkeeperAvatar(
-                        isDemon = isDemon,
-                        showDemonArt = showDemonArt,
                         isSpeaking = dialogueState.isSpeaking,
                         voiceAmplitude = dialogueState.voiceAmplitude,
                         photoSensitivity = saveData.photoSensitivity,
                         isPeeved = isPeeved,
                         reactionToken = dialogueState.reactionToken,
                         reactionType = dialogueState.reactionType,
+                        dialogueText = dialogueState.fullText,
+                        activeAction = dialogueState.activeAction,
+                        actionToken = dialogueState.actionToken,
                         onTap = onTapShopkeeper,
                         modifier = mod
                     )
@@ -187,7 +165,7 @@ fun ShopScreen(
                         modifier = mod
                             .clip(RoundedCornerShape(22.dp))
                             .background(standBrush)
-                            .border(1.dp, Color(0xFF815BC6), RoundedCornerShape(22.dp))
+                            .border(1.2.dp, standBorder, RoundedCornerShape(22.dp))
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -264,20 +242,6 @@ fun ShopScreen(
                             )
                         }
 
-                        // Hidden Demon Mode item revealed once unlocked at 66 clicks
-                        if (saveData.demonModeUnlocked) {
-                            CosmicButton(
-                                text = stringResource(R.string.demon_mode_label),
-                                icon = Icons.Rounded.Whatshot,
-                                subtitle = if (isDemon) stringResource(R.string.demon_active)
-                                else stringResource(R.string.demon_unlocked),
-                                style = CosmicButtonStyle.Demon,
-                                onClick = onToggleDemonMode,
-                                testTag = "shop_demon_mode_button",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
                         // Credit line
                         Row(
                             horizontalArrangement = Arrangement.Center,
@@ -329,6 +293,7 @@ fun ShopScreen(
                         standContent(Modifier.fillMaxWidth())
                     }
                 }
+                }
             }
         }
 
@@ -376,15 +341,6 @@ fun ShopScreen(
                     )
                 }
             }
-        }
-
-        // Blurple flash on Demon Mode unlock
-        if (flashAlpha.value > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(CosmicBlurple.copy(alpha = flashAlpha.value))
-            )
         }
     }
 }

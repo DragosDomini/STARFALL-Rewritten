@@ -79,9 +79,6 @@ object SaveCodec {
         require(theme in StarfallThemeOption.validIds) {
             "Unknown theme."
         }
-        require(data.has("demonModeUnlocked") && data.opt("demonModeUnlocked") is Boolean) {
-            "Invalid Demon Mode data."
-        }
 
         val ownedThemes = buildList {
             val arr = data.optJSONArray("ownedThemes")
@@ -121,7 +118,9 @@ object SaveCodec {
                 val keys = obj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    put(k, obj.optBoolean(k, false))
+                    if (k != "demon") {
+                        put(k, obj.optBoolean(k, false))
+                    }
                 }
             }
         }
@@ -143,8 +142,6 @@ object SaveCodec {
             threeD = data.optBoolean("threeD", current.threeD),
             photoSensitivity = data.optBoolean("photoSensitivity", current.photoSensitivity),
             shopkeeperClicks = data.optInt("shopkeeperClicks", current.shopkeeperClicks).coerceAtLeast(0),
-            demonModeUnlocked = data.optBoolean("demonModeUnlocked", current.demonModeUnlocked),
-            demonMode = data.optBoolean("demonMode", current.demonMode),
             highscores = highscores,
             achievements = achievements
         )
@@ -166,8 +163,6 @@ object SaveCodec {
         put("threeD", save.threeD)
         put("photoSensitivity", save.photoSensitivity)
         put("shopkeeperClicks", save.shopkeeperClicks)
-        put("demonModeUnlocked", save.demonModeUnlocked)
-        put("demonMode", save.demonMode)
         put("highscores", JSONArray().apply {
             save.highscores.forEach { entry ->
                 put(JSONObject().apply {
@@ -210,7 +205,9 @@ object SaveCodec {
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
-                        put(k, obj.optBoolean(k, false))
+                        if (k != "demon") {
+                            put(k, obj.optBoolean(k, false))
+                        }
                     }
                 }
             }
@@ -233,8 +230,6 @@ object SaveCodec {
                 threeD = data.optBoolean("threeD", true),
                 photoSensitivity = data.optBoolean("photoSensitivity", false),
                 shopkeeperClicks = data.optInt("shopkeeperClicks", 0).coerceAtLeast(0),
-                demonModeUnlocked = data.optBoolean("demonModeUnlocked", false),
-                demonMode = data.optBoolean("demonMode", false),
                 highscores = scores,
                 achievements = achievements
             )

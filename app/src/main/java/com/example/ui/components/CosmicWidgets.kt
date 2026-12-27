@@ -53,8 +53,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 enum class CosmicButtonStyle {
     Primary,
     Secondary,
-    Danger,
-    Demon
+    Danger
 }
 
 @Composable
@@ -72,13 +71,11 @@ fun CosmicButton(
         CosmicButtonStyle.Primary -> Brush.verticalGradient(listOf(CosmicPrimaryTop, CosmicPrimaryBottom))
         CosmicButtonStyle.Secondary -> Brush.verticalGradient(listOf(CosmicButtonTop, CosmicButtonBottom))
         CosmicButtonStyle.Danger -> Brush.verticalGradient(listOf(CosmicRedBgTop, CosmicRedBgBottom))
-        CosmicButtonStyle.Demon -> Brush.verticalGradient(listOf(Color(0xFF55106B), Color(0xFF23072D)))
     }
     val borderColor = when (style) {
         CosmicButtonStyle.Primary -> CosmicBorderPrimary
         CosmicButtonStyle.Secondary -> CosmicBorder
         CosmicButtonStyle.Danger -> CosmicRedGlow
-        CosmicButtonStyle.Demon -> Color(0xFFC64CFF)
     }
 
     val shape = RoundedCornerShape(12.dp)
@@ -129,7 +126,7 @@ fun CosmicButton(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (style == CosmicButtonStyle.Demon) Color(0xFFE6A8FF) else Color(0xFFAAA0C5),
+                    color = Color(0xFFAAA0C5),
                     modifier = Modifier.padding(top = 3.dp),
                     maxLines = 1
                 )

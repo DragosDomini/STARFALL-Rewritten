@@ -12,6 +12,7 @@ import com.example.model.ActivePiece
 import com.example.model.BOARD_HEIGHT
 import com.example.model.BOARD_WIDTH
 import com.example.model.DialogueState
+import com.example.model.ShopkeeperAction
 import com.example.model.ShopkeeperReaction
 import com.example.model.GameSessionState
 import com.example.model.HighScoreEntry
@@ -44,15 +45,14 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     private val _dialogueState = MutableStateFlow(DialogueState())
     val dialogueState: StateFlow<DialogueState> = _dialogueState.asStateFlow()
 
-    private val _blurpleFlashToken = MutableStateFlow(0)
-    val blurpleFlashToken: StateFlow<Int> = _blurpleFlashToken.asStateFlow()
-
     private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
 
     private var gameLoopJob: Job? = null
     private var dialogueJob: Job? = null
     private var clearFlashJob: Job? = null
+    private var reactionCounter = 0
+    private var voiceStartedForCurrentDialogue = false
 
     private val normalDialogue = listOf(
         "* The shopkeeper looks up from the counter.\n\n\"Welcome.\"",
@@ -160,10 +160,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun onScreenChanged(route: String?) {
         lastRoute = route
-        val save = _saveState.value
-        val isDemonShop = save.demonModeUnlocked && save.demonMode
         when (route) {
-            "shop" -> audio.setMusicMode(MusicMode.SHOP, isDemonShop = isDemonShop)
+            "shop" -> audio.setMusicMode(MusicMode.SHOP)
             "game" -> {
                 val g = _gameState.value
                 if (g.running && !g.paused && !g.gameOver) {
@@ -513,73 +511,14 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun tapShopkeeper() {
         val currentClicks = _saveState.value.shopkeeperClicks + 1
-        val alreadyUnlocked = _saveState.value.demonModeUnlocked
 
         updateAndPersist { save ->
             save.copy(shopkeeperClicks = currentClicks)
         }
 
-        if (currentClicks == 66 && !alreadyUnlocked) {
-            triggerDemonModeUnlock()
-            return
-        }
-
-        val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
-        val pool = when {
-            isDemon -> listOf(
-                "* The shopkeeper's eyes burn with crimson fire.\n\n\"...you did this.\"",
-                "* A terrifying low vibration echoes through the counter.\n\n\"Fine. Let us see how well you do now.\"",
-                "* Demonic shadows coil around the shopkeeper.\n\n\"I am still here.\"",
-                "* An ominous guttural growl.\n\n\"...again?\"",
-                "* The shopkeeper's visage shifts into darkness.\n\n\"You could actually buy something.\""
-            )
-            currentClicks >= 25 -> peevedDialogue
-            else -> normalDialogue
-        }
-        val reaction = when {
-            isDemon -> ShopkeeperReaction.DEMON_SURGE
-            currentClicks >= 25 -> ShopkeeperReaction.PEEVED
-            else -> ShopkeeperReaction.GREET
-        }
+        val pool = if (currentClicks >= 25) peevedDialogue else normalDialogue
+        val reaction = if (currentClicks >= 25) ShopkeeperReaction.PEEVED else ShopkeeperReaction.GREET
         say(pool.random(), reaction)
-    }
-
-    private fun triggerDemonModeUnlock() {
-        updateAndPersist { save ->
-            val achievements = save.achievements.toMutableMap()
-            achievements["demon"] = true
-            save.copy(
-                demonModeUnlocked = true,
-                demonMode = true,
-                achievements = achievements
-            )
-        }
-
-        if (!_saveState.value.photoSensitivity) {
-            _blurpleFlashToken.update { it + 1 }
-        }
-
-        audio.playSfx(SfxType.DEMON_LAUGH)
-        if (lastRoute == "shop") {
-            audio.setMusicMode(MusicMode.SHOP, isDemonShop = true)
-        }
-        say(
-            "* The shopkeeper stares at you.\n\n" +
-                "\"...you did this.\"\n\n" +
-                "* The shopkeeper looks directly at the screen.\n\n" +
-                "\"Fine. Let us see how well you do now.\"",
-            ShopkeeperReaction.DEMON_SURGE
-        )
-    }
-
-    fun toggleDemonMode() {
-        if (!_saveState.value.demonModeUnlocked) return
-        val nextDemon = !_saveState.value.demonMode
-        updateAndPersist { it.copy(demonMode = nextDemon) }
-        if (lastRoute == "shop") {
-            audio.setMusicMode(MusicMode.SHOP, isDemonShop = nextDemon)
-        }
-        audio.playSfx(SfxType.MENU)
     }
 
     fun buyOrEquipTheme(option: StarfallThemeOption) {
@@ -649,15 +588,27 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             text.contains("mmmmm richer") || text.contains("don't give credit") -> SfxType.VOICE_MMMM_RICHER
             text.contains("little short") -> SfxType.VOICE_LITTLE_SHORT
             text.contains("enough Stardust") -> SfxType.VOICE_NOT_ENOUGH
-            text.contains("you did this") -> SfxType.VOICE_YOU_DID_THIS
-            text.contains("Fine. Let us see") -> SfxType.VOICE_LETS_SEE
             else -> null
         }
     }
 
-    @Volatile
-    private var voiceStartedForCurrentDialogue = false
-    private var reactionCounter = 0
+    private fun detectShopkeeperAction(text: String): ShopkeeperAction {
+        val lower = text.lowercase(Locale.US)
+        return when {
+            lower.contains("looks up from the counter") -> ShopkeeperAction.LOOKS_UP
+            lower.contains("slowly looks up") -> ShopkeeperAction.SLOWLY_LOOKS_UP
+            lower.contains("smiles") -> ShopkeeperAction.SMILES
+            lower.contains("straightens") -> ShopkeeperAction.STRAIGHTENS_STAND
+            lower.contains("watches you") -> ShopkeeperAction.WATCHES
+            lower.contains("sighs") -> ShopkeeperAction.SIGHS
+            lower.contains("looks at your stardust") -> ShopkeeperAction.LOOKS_AT_STARDUST
+            lower.contains("checks the price") -> ShopkeeperAction.CHECKS_PRICE
+            lower.contains("folds their arms") -> ShopkeeperAction.FOLDS_ARMS
+            lower.contains("gestures toward") -> ShopkeeperAction.GESTURES_THEME
+            lower.contains("hands over") -> ShopkeeperAction.HANDS_OVER_THEME
+            else -> ShopkeeperAction.NONE
+        }
+    }
 
     private fun say(text: String, reaction: ShopkeeperReaction = ShopkeeperReaction.GREET) {
         dialogueJob?.cancel()
@@ -666,7 +617,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         voiceStartedForCurrentDialogue = false
         reactionCounter += 1
 
-        val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
+        val action = detectShopkeeperAction(text)
         val segments = parseDialogueSegments(text)
 
         _dialogueState.value = DialogueState(
@@ -677,7 +628,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             isSpeaking = false,
             voiceAmplitude = 0f,
             reactionToken = reactionCounter,
-            reactionType = reaction
+            reactionType = reaction,
+            activeAction = action,
+            actionToken = reactionCounter
         )
 
         dialogueJob = viewModelScope.launch {
@@ -688,7 +641,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                     val done = kotlinx.coroutines.CompletableDeferred<Unit>()
                     if (sfx != null) {
                         voiceStartedForCurrentDialogue = true
-                        audio.playShopkeeperVoice(sfx, isDemon) {
+                        audio.playShopkeeperVoice(sfx) {
                             done.complete(Unit)
                         }
                     } else {
@@ -702,8 +655,6 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                         delay(13L)
                     }
 
-                    // If there are more segments after this quote (e.g. demon unlock 2-part line),
-                    // wait for the current voice clip to finish before moving to the next narration
                     if (seg !== segments.last()) {
                         done.await()
                         delay(160L)
@@ -729,11 +680,10 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             dialogueJob?.cancel()
             _dialogueState.update { it.copy(displayedText = d.fullText, typing = false) }
             if (shouldStartVoice) {
-                val isDemon = _saveState.value.demonModeUnlocked && _saveState.value.demonMode
                 val sfx = getVoiceLineForText(d.fullText)
                 if (sfx != null) {
                     voiceStartedForCurrentDialogue = true
-                    audio.playShopkeeperVoice(sfx, isDemon)
+                    audio.playShopkeeperVoice(sfx)
                 }
             }
         } else {

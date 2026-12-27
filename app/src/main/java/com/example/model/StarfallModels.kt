@@ -113,8 +113,7 @@ val STARFALL_ACHIEVEMENTS = listOf(
     AchievementDef("tetris", "Tetris", "Clear four lines at once."),
     AchievementDef("combo5", "Combo", "Reach a five-piece combo."),
     AchievementDef("level10", "Level 10", "Reach level 10."),
-    AchievementDef("score10k", "Score 10,000", "Reach a score of 10,000."),
-    AchievementDef("demon", "???", "Pester the shopkeeper 66 times.")
+    AchievementDef("score10k", "Score 10,000", "Reach a score of 10,000.")
 )
 
 data class SaveData(
@@ -132,8 +131,6 @@ data class SaveData(
     val threeD: Boolean = true,
     val photoSensitivity: Boolean = false,
     val shopkeeperClicks: Int = 0,
-    val demonModeUnlocked: Boolean = false,
-    val demonMode: Boolean = false,
     val ownedThemes: List<String> = listOf(StarfallThemeOption.Classic.id),
     val highscores: List<HighScoreEntry> = emptyList(),
     val achievements: Map<String, Boolean> = emptyMap()
@@ -168,8 +165,22 @@ enum class ShopkeeperReaction {
     PURCHASE,
     EQUIP,
     SHORT,
-    PEEVED,
-    DEMON_SURGE
+    PEEVED
+}
+
+enum class ShopkeeperAction {
+    NONE,
+    LOOKS_UP,
+    SMILES,
+    STRAIGHTENS_STAND,
+    WATCHES,
+    SLOWLY_LOOKS_UP,
+    SIGHS,
+    LOOKS_AT_STARDUST,
+    CHECKS_PRICE,
+    FOLDS_ARMS,
+    GESTURES_THEME,
+    HANDS_OVER_THEME
 }
 
 data class DialogueState(
@@ -180,7 +191,9 @@ data class DialogueState(
     val isSpeaking: Boolean = false,
     val voiceAmplitude: Float = 0f,
     val reactionToken: Int = 0,
-    val reactionType: ShopkeeperReaction = ShopkeeperReaction.NONE
+    val reactionType: ShopkeeperReaction = ShopkeeperReaction.NONE,
+    val activeAction: ShopkeeperAction = ShopkeeperAction.NONE,
+    val actionToken: Int = 0
 )
 
 sealed class StarfallRoute(val route: String) {
