@@ -121,7 +121,7 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
         if (activeAchievementToast == null && achievementQueue.isNotEmpty()) {
             val next = achievementQueue.removeAt(0)
             activeAchievementToast = next
-            delay(3400L)
+            delay(1500L)
             if (activeAchievementToast == next) {
                 activeAchievementToast = null
                 delay(320L)
