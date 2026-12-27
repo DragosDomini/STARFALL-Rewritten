@@ -1520,8 +1520,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                         _evilDialogueState.update { it.copy(displayedText = sb.toString()) }
                         delay(14L)
                     }
+                    done.await()
                     if (seg !== segments.last()) {
-                        done.await()
                         delay(160L)
                     }
                 } else {
@@ -1689,8 +1689,8 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                         delay(13L)
                     }
 
+                    done.await()
                     if (seg !== segments.last()) {
-                        done.await()
                         delay(160L)
                     }
                 } else {

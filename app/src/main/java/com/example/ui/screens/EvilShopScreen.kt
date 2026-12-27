@@ -409,6 +409,7 @@ fun EvilShopScreen(
                                                                 BlockSkinPreviewSwatch(
                                                                     skin = skin,
                                                                     photoSensitivity = saveData.photoSensitivity,
+                                                                    threeD = saveData.threeD,
                                                                     modifier = Modifier
                                                                         .fillMaxWidth()
                                                                         .height(30.dp)

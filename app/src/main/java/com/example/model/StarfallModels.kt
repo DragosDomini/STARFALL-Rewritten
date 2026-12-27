@@ -307,6 +307,7 @@ enum class BlockSkinOption(
     PastelCandy("PastelCandy", "PASTEL", 850, "Soft glossy macarons."),
     PlasmaCore("PlasmaCore", "PLASMA CORE", 950, "Radiant energy orb cores."),
     SolarGold("SolarGold", "SOLAR GOLD", 1200, "Gilded amber trim."),
+    Jelly("Jelly", "JELLY", 1100, "Squishy translucent jiggle physics."),
     HoloMatrix("HoloMatrix", "HOLOGRAM", 1350, "Translucent scanline glass."),
     TetroClassic("TetroClassic", "TETRO '89", 1500, "Classic 1989 LCD blocks."),
     AbyssalShard(

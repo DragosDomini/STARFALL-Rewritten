@@ -390,6 +390,22 @@ fun EvilShopkeeperAvatar(
                     }
                 }
             }
+
+            // Stationary polished walnut & brass counter edge anchored along bottom of portrait frame
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+            ) {
+                val breath01 = 0.5f + 0.5f * sin(animTimeSec.floatValue * 1.15f)
+                drawShopCounterLedge(
+                    w = size.width,
+                    h = size.height,
+                    breath01 = breath01,
+                    isPeeved = isPeeved,
+                    purchaseGlow = reactionBurst.value
+                )
+            }
         }
     }
 }

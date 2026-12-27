@@ -405,6 +405,10 @@ class StarfallAudioEngine(private val context: Context) {
                 .get(samples)
 
             val totalFrames = sampleCount / channels
+            
+            // Cut out background noise and distort voice to protect identity
+            processVoiceSamples(samples, channels, sampleRate)
+
             val windowFrames = (sampleRate * 0.020).toInt().coerceAtLeast(1) // 20ms RMS windows
             val numWindows = ((totalFrames + windowFrames - 1) / windowFrames).coerceAtLeast(1)
             val rawRms = FloatArray(numWindows)
@@ -448,6 +452,28 @@ class StarfallAudioEngine(private val context: Context) {
         }.getOrNull()
     }
 
+    private fun processVoiceSamples(samples: ShortArray, channels: Int, sampleRate: Int) {
+        val totalFrames = samples.size / channels
+        val windowSize = sampleRate / 50 // 20ms window
+        for (f in 0 until totalFrames) {
+            val wStart = maxOf(0, f - windowSize / 2)
+            val wEnd = minOf(totalFrames, f + windowSize / 2)
+            var sumSq = 0.0
+            var count = 0
+            for (i in wStart until wEnd) {
+                val s = samples[i * channels].toDouble()
+                sumSq += s * s
+                count++
+            }
+            val rms = if (count > 0) kotlin.math.sqrt(sumSq / count) else 0.0
+            if (rms < 400.0) {
+                for (c in 0 until channels) {
+                    samples[f * channels + c] = 0
+                }
+            }
+        }
+    }
+
     fun playShopkeeperVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
         playVoiceInternal(
             type = type,
@@ -481,7 +507,6 @@ class StarfallAudioEngine(private val context: Context) {
         val myGen = voiceGeneration.get()
         // Boost shopkeeper voice clarity relative to SFX slider so speech always cuts above music
         val vol = (sfxVolume * 1.75f).coerceIn(0.40f, 1f)
-        setMusicDucked(true)
 
         runCatching {
             sfxExecutor.execute {

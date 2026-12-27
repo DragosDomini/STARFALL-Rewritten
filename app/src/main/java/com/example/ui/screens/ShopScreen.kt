@@ -323,6 +323,7 @@ fun ShopScreen(
                                                             owned = skin.id in saveData.ownedBlockSkins,
                                                             equipped = saveData.blockSkin == skin.id,
                                                             photoSensitivity = saveData.photoSensitivity,
+                                                            threeD = saveData.threeD,
                                                             onClick = { onBuyOrEquipBlockSkin(skin) },
                                                             modifier = Modifier.weight(1f)
                                                         )

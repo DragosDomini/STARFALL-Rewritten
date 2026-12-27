@@ -735,15 +735,6 @@ fun ShopkeeperAvatar(
                             }
 
                             drawNormalBlink(w, h, effectiveBlink, pathCache)
-
-                            drawExpressiveBrows(
-                                w = w,
-                                h = h,
-                                annoyedAmount = annoyedProgress.value,
-                                curiousAmount = curiousProgress.value,
-                                happyAmount = happyProgress.value,
-                                cache = pathCache
-                            )
                         }
 
                         ShopkeeperPose.IDLE_BORED -> {

@@ -247,7 +247,8 @@ fun BlockSkinShopCard(
     equipped: Boolean,
     photoSensitivity: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    threeD: Boolean = true
 ) {
     ShopItemShell(
         equipped = equipped,
@@ -268,6 +269,7 @@ fun BlockSkinShopCard(
             BlockSkinPreviewSwatch(
                 skin = option,
                 photoSensitivity = photoSensitivity,
+                threeD = threeD,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(36.dp)
