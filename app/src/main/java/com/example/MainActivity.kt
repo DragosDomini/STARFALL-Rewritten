@@ -1,3 +1,4 @@
+
 package com.example
 
 import android.os.Bundle
@@ -28,6 +29,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,7 @@ import com.example.ui.screens.ShopScreen
 import com.example.ui.theme.StarfallTheme
 import com.example.viewmodel.StarfallViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val viewModel: StarfallViewModel by viewModels()
@@ -102,8 +105,13 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
         viewModel.onScreenChanged(currentRoute)
     }
 
-    val achievementQueue = remember { mutableStateListOf<AchievementDef>() }
-    var activeAchievementToast by remember { mutableStateOf<AchievementDef?>(null) }
+    val achievementQueue = remember {
+        mutableStateListOf<AchievementDef>()
+    }
+
+    var activeAchievementToast by remember {
+        mutableStateOf<AchievementDef?>(null)
+    }
 
     LaunchedEffect(Unit) {
         viewModel.statusMessage.collect { msg ->
@@ -111,21 +119,35 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
         }
     }
 
+    // Collect newly unlocked achievements.
     LaunchedEffect(Unit) {
         viewModel.achievementUnlocked.collect { def ->
             achievementQueue.add(def)
         }
     }
 
-    LaunchedEffect(achievementQueue.size, activeAchievementToast) {
-        if (activeAchievementToast == null && achievementQueue.isNotEmpty()) {
+    // Process achievements sequentially.
+    // This effect is deliberately keyed only to Unit so queue changes
+    // cannot cancel the active notification timer.
+    LaunchedEffect(Unit) {
+        while (true) {
+            // Wait until an achievement is available.
+            snapshotFlow {
+                achievementQueue.isNotEmpty()
+            }.first { it }
+
+            // Display the next achievement.
             val next = achievementQueue.removeAt(0)
             activeAchievementToast = next
+
+            // Keep the trophy popup visible for 1.5 seconds.
             delay(1500L)
-            if (activeAchievementToast == next) {
-                activeAchievementToast = null
-                delay(320L)
-            }
+
+            // Automatically dismiss it.
+            activeAchievementToast = null
+
+            // Allow the exit animation to finish before the next popup.
+            delay(320L)
         }
     }
 
@@ -172,7 +194,9 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState)
+            }
         ) { innerPadding ->
             NavHost(
                 navController = navController,
@@ -183,7 +207,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     } else {
                         slideIntoContainer(
                             towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            animationSpec = tween(
+                                280,
+                                easing = FastOutSlowInEasing
+                            )
                         ) + fadeIn(tween(280))
                     }
                 },
@@ -193,7 +220,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     } else {
                         slideOutOfContainer(
                             towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                            animationSpec = tween(
+                                240,
+                                easing = FastOutSlowInEasing
+                            )
                         ) + fadeOut(tween(240))
                     }
                 },
@@ -203,7 +233,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     } else {
                         slideIntoContainer(
                             towards = AnimatedContentTransitionScope.SlideDirection.End,
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            animationSpec = tween(
+                                280,
+                                easing = FastOutSlowInEasing
+                            )
                         ) + fadeIn(tween(280))
                     }
                 },
@@ -213,7 +246,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     } else {
                         slideOutOfContainer(
                             towards = AnimatedContentTransitionScope.SlideDirection.End,
-                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                            animationSpec = tween(
+                                240,
+                                easing = FastOutSlowInEasing
+                            )
                         ) + fadeOut(tween(240))
                     }
                 },
@@ -222,7 +258,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                     .padding(innerPadding)
             ) {
                 composable(StarfallRoute.Menu.route) {
-                    val selectedMode = remember(saveData.gameMode) { GameMode.fromId(saveData.gameMode) }
+                    val selectedMode = remember(saveData.gameMode) {
+                        GameMode.fromId(saveData.gameMode)
+                    }
+
                     MainMenuScreen(
                         highScore = saveData.highscores.firstOrNull()?.score ?: 0,
                         stardust = saveData.stardust,
@@ -230,8 +269,12 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         selectedMode = selectedMode,
                         photoSensitivity = saveData.photoSensitivity,
                         onSelectMode = { viewModel.setGameMode(it) },
-                        onPlayGlitchSfx = { viewModel.playGlitchEasterEggSfx() },
-                        onLogoEasterEgg = { viewModel.onLogoEasterEgg() },
+                        onPlayGlitchSfx = {
+                            viewModel.playGlitchEasterEggSfx()
+                        },
+                        onLogoEasterEgg = {
+                            viewModel.onLogoEasterEgg()
+                        },
                         onPlay = {
                             viewModel.startGame()
                             navController.navigate(StarfallRoute.Game.route) {
@@ -288,7 +331,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         onRestart = { viewModel.startGame() },
                         onExitToMenu = {
                             viewModel.exitToMenu()
-                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                            navController.popBackStack(
+                                StarfallRoute.Menu.route,
+                                false
+                            )
                         },
                         onSubmitScore = { viewModel.submitHighScore(it) }
                     )
@@ -303,19 +349,44 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                             viewModel.stopMusicPreview()
                             viewModel.dismissDialogue()
                             viewModel.playMenuSfx()
-                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                            navController.popBackStack(
+                                StarfallRoute.Menu.route,
+                                false
+                            )
                         },
-                        onTapShopkeeper = { viewModel.tapShopkeeper() },
-                        onBuyOrEquipTheme = { viewModel.buyOrEquipTheme(it) },
-                        onBuyOrEquipBlockSkin = { viewModel.buyOrEquipBlockSkin(it) },
-                        onBuyOrEquipMusicTrack = { viewModel.buyOrEquipMusicTrack(it) },
-                        onBuyOrEquipBlockSfxPack = { viewModel.buyOrEquipBlockSfxPack(it) },
-                        onBuyOrEquipClearFx = { viewModel.buyOrEquipClearFx(it) },
-                        onBuyOrEquipGhostStyle = { viewModel.buyOrEquipGhostStyle(it) },
-                        onPreviewMusic = { viewModel.previewShopMusic(it) },
-                        onStopMusicPreview = { viewModel.stopMusicPreview() },
-                        onPreviewSfxPack = { viewModel.previewBlockSfxPack(it) },
-                        onDialogueContinue = { viewModel.onDialogueContinue() },
+                        onTapShopkeeper = {
+                            viewModel.tapShopkeeper()
+                        },
+                        onBuyOrEquipTheme = {
+                            viewModel.buyOrEquipTheme(it)
+                        },
+                        onBuyOrEquipBlockSkin = {
+                            viewModel.buyOrEquipBlockSkin(it)
+                        },
+                        onBuyOrEquipMusicTrack = {
+                            viewModel.buyOrEquipMusicTrack(it)
+                        },
+                        onBuyOrEquipBlockSfxPack = {
+                            viewModel.buyOrEquipBlockSfxPack(it)
+                        },
+                        onBuyOrEquipClearFx = {
+                            viewModel.buyOrEquipClearFx(it)
+                        },
+                        onBuyOrEquipGhostStyle = {
+                            viewModel.buyOrEquipGhostStyle(it)
+                        },
+                        onPreviewMusic = {
+                            viewModel.previewShopMusic(it)
+                        },
+                        onStopMusicPreview = {
+                            viewModel.stopMusicPreview()
+                        },
+                        onPreviewSfxPack = {
+                            viewModel.previewBlockSfxPack(it)
+                        },
+                        onDialogueContinue = {
+                            viewModel.onDialogueContinue()
+                        },
                         onOpenEvilShop = {
                             viewModel.stopMusicPreview()
                             viewModel.dismissDialogue()
@@ -324,7 +395,9 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                                 launchSingleTop = true
                             }
                         },
-                        onUnlockEvilShop = { viewModel.unlockEvilShop() }
+                        onUnlockEvilShop = {
+                            viewModel.unlockEvilShop()
+                        }
                     )
                 }
 
@@ -333,9 +406,14 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         highscores = saveData.highscores,
                         onBack = {
                             viewModel.playMenuSfx()
-                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                            navController.popBackStack(
+                                StarfallRoute.Menu.route,
+                                false
+                            )
                         },
-                        onClearScores = { viewModel.clearHighScores() }
+                        onClearScores = {
+                            viewModel.clearHighScores()
+                        }
                     )
                 }
 
@@ -346,7 +424,10 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         onBack = {
                             viewModel.stopMusicPreview()
                             viewModel.playMenuSfx()
-                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                            navController.popBackStack(
+                                StarfallRoute.Menu.route,
+                                false
+                            )
                         },
                         onOpenShop = {
                             viewModel.stopMusicPreview()
@@ -356,15 +437,33 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                                 launchSingleTop = true
                             }
                         },
-                        onEquipTheme = { viewModel.equipOwnedTheme(it) },
-                        onEquipBlockSkin = { viewModel.equipOwnedBlockSkin(it) },
-                        onEquipMusicTrack = { viewModel.equipOwnedMusicTrack(it) },
-                        onEquipBlockSfxPack = { viewModel.equipOwnedBlockSfxPack(it) },
-                        onEquipClearFx = { viewModel.equipOwnedClearFx(it) },
-                        onEquipGhostStyle = { viewModel.equipOwnedGhostStyle(it) },
-                        onPreviewMusic = { viewModel.previewShopMusic(it) },
-                        onStopMusicPreview = { viewModel.stopMusicPreview() },
-                        onPreviewSfxPack = { viewModel.previewBlockSfxPack(it) }
+                        onEquipTheme = {
+                            viewModel.equipOwnedTheme(it)
+                        },
+                        onEquipBlockSkin = {
+                            viewModel.equipOwnedBlockSkin(it)
+                        },
+                        onEquipMusicTrack = {
+                            viewModel.equipOwnedMusicTrack(it)
+                        },
+                        onEquipBlockSfxPack = {
+                            viewModel.equipOwnedBlockSfxPack(it)
+                        },
+                        onEquipClearFx = {
+                            viewModel.equipOwnedClearFx(it)
+                        },
+                        onEquipGhostStyle = {
+                            viewModel.equipOwnedGhostStyle(it)
+                        },
+                        onPreviewMusic = {
+                            viewModel.previewShopMusic(it)
+                        },
+                        onStopMusicPreview = {
+                            viewModel.stopMusicPreview()
+                        },
+                        onPreviewSfxPack = {
+                            viewModel.previewBlockSfxPack(it)
+                        }
                     )
                 }
 
@@ -379,18 +478,42 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                             viewModel.playMenuSfx()
                             navController.popBackStack()
                         },
-                        onTapEvilShopkeeper = { viewModel.tapEvilShopkeeper() },
-                        onUnlockEvilShop = { viewModel.unlockEvilShop() },
-                        onBuyOrEquipEvilTheme = { viewModel.buyOrEquipEvilTheme(it) },
-                        onBuyOrEquipEvilBlockSkin = { viewModel.buyOrEquipEvilBlockSkin(it) },
-                        onBuyOrEquipEvilMusicTrack = { viewModel.buyOrEquipEvilMusicTrack(it) },
-                        onBuyOrEquipEvilBlockSfxPack = { viewModel.buyOrEquipEvilBlockSfxPack(it) },
-                        onBuyOrEquipEvilClearFx = { viewModel.buyOrEquipEvilClearFx(it) },
-                        onBuyOrEquipEvilGhostStyle = { viewModel.buyOrEquipEvilGhostStyle(it) },
-                        onPreviewMusic = { viewModel.previewShopMusic(it) },
-                        onStopMusicPreview = { viewModel.stopMusicPreview() },
-                        onPreviewSfxPack = { viewModel.previewBlockSfxPack(it) },
-                        onDialogueContinue = { viewModel.onEvilDialogueContinue() }
+                        onTapEvilShopkeeper = {
+                            viewModel.tapEvilShopkeeper()
+                        },
+                        onUnlockEvilShop = {
+                            viewModel.unlockEvilShop()
+                        },
+                        onBuyOrEquipEvilTheme = {
+                            viewModel.buyOrEquipEvilTheme(it)
+                        },
+                        onBuyOrEquipEvilBlockSkin = {
+                            viewModel.buyOrEquipEvilBlockSkin(it)
+                        },
+                        onBuyOrEquipEvilMusicTrack = {
+                            viewModel.buyOrEquipEvilMusicTrack(it)
+                        },
+                        onBuyOrEquipEvilBlockSfxPack = {
+                            viewModel.buyOrEquipEvilBlockSfxPack(it)
+                        },
+                        onBuyOrEquipEvilClearFx = {
+                            viewModel.buyOrEquipEvilClearFx(it)
+                        },
+                        onBuyOrEquipEvilGhostStyle = {
+                            viewModel.buyOrEquipEvilGhostStyle(it)
+                        },
+                        onPreviewMusic = {
+                            viewModel.previewShopMusic(it)
+                        },
+                        onStopMusicPreview = {
+                            viewModel.stopMusicPreview()
+                        },
+                        onPreviewSfxPack = {
+                            viewModel.previewBlockSfxPack(it)
+                        },
+                        onDialogueContinue = {
+                            viewModel.onEvilDialogueContinue()
+                        }
                     )
                 }
 
@@ -399,18 +522,41 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
                         saveData = saveData,
                         onBack = {
                             viewModel.playMenuSfx()
-                            navController.popBackStack(StarfallRoute.Menu.route, false)
+                            navController.popBackStack(
+                                StarfallRoute.Menu.route,
+                                false
+                            )
                         },
-                        onMusicToggle = { viewModel.setMusicEnabled(it) },
-                        onSfxToggle = { viewModel.setSfxEnabled(it) },
-                        onMusicVolumeChange = { viewModel.setMusicVolume(it) },
-                        onSfxVolumeChange = { viewModel.setSfxVolume(it) },
-                        onMusicTrackChange = { viewModel.setMusicTrack(it) },
-                        onToggleMute = { viewModel.toggleMute() },
-                        onThreeDToggle = { viewModel.setThreeDBlocks(it) },
-                        onPhotoSensitivityToggle = { viewModel.setPhotoSensitivity(it) },
-                        onExportSave = { exportLauncher.launch("STARFALL.sav") },
-                        onImportSave = { importLauncher.launch(arrayOf("*/*")) },
+                        onMusicToggle = {
+                            viewModel.setMusicEnabled(it)
+                        },
+                        onSfxToggle = {
+                            viewModel.setSfxEnabled(it)
+                        },
+                        onMusicVolumeChange = {
+                            viewModel.setMusicVolume(it)
+                        },
+                        onSfxVolumeChange = {
+                            viewModel.setSfxVolume(it)
+                        },
+                        onMusicTrackChange = {
+                            viewModel.setMusicTrack(it)
+                        },
+                        onToggleMute = {
+                            viewModel.toggleMute()
+                        },
+                        onThreeDToggle = {
+                            viewModel.setThreeDBlocks(it)
+                        },
+                        onPhotoSensitivityToggle = {
+                            viewModel.setPhotoSensitivity(it)
+                        },
+                        onExportSave = {
+                            exportLauncher.launch("STARFALL.sav")
+                        },
+                        onImportSave = {
+                            importLauncher.launch(arrayOf("*/*"))
+                        },
                         onOpenAchievements = {
                             viewModel.playMenuSfx()
                             navController.navigate(StarfallRoute.Achievements.route) {
@@ -438,7 +584,7 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
             }
         }
 
-        // Xbox / PlayStation-style floating trophy popup above all screens
+        // Xbox / PlayStation-style floating trophy popup above all screens.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -448,7 +594,9 @@ private fun StarfallApp(viewModel: StarfallViewModel) {
             AchievementToastBanner(
                 achievement = activeAchievementToast,
                 photoSensitivity = saveData.photoSensitivity,
-                onDismiss = { activeAchievementToast = null }
+                onDismiss = {
+                    activeAchievementToast = null
+                }
             )
         }
     }
