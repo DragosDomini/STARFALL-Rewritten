@@ -1461,7 +1461,73 @@ private fun DrawScope.drawCosmicCell(
                 style = Stroke(width = 1.0f)
             )
         }
+        BlockSkinOption.BlockOfCreation -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
 
+            // Deep celestial prism foundation.
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF25134D),
+                        Color(0xFF10152F),
+                        Color(0xFF32134D)
+                    ),
+                    start = Offset(x0, y0),
+                    end = Offset(x0 + s, y0 + s)
+                ),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+
+            // Origin prism facets.
+            metrics.tempPath.reset()
+            metrics.tempPath.moveTo(x0 + s * 0.5f, y0 + s * 0.12f)
+            metrics.tempPath.lineTo(x0 + s * 0.88f, y0 + s * 0.5f)
+            metrics.tempPath.lineTo(x0 + s * 0.5f, y0 + s * 0.88f)
+            metrics.tempPath.lineTo(x0 + s * 0.12f, y0 + s * 0.5f)
+            metrics.tempPath.close()
+
+            drawPath(
+                metrics.tempPath,
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF72F1FF),
+                        Color(0xFF9B72FF),
+                        Color(0xFFFFD477)
+                    ),
+                    start = Offset(x0, y0),
+                    end = Offset(x0 + s, y0 + s)
+                )
+            )
+
+            // Dimensional bevel.
+            if (threeD) {
+                drawChamferedBevel(
+                    path = metrics.tempPath,
+                    x0 = x0,
+                    y0 = y0,
+                    s = s,
+                    b = metrics.bevel * 0.72f,
+                    topColor = Color.White.copy(alpha = 0.38f),
+                    leftColor = Color(0xFF72F1FF).copy(alpha = 0.24f),
+                    rightColor = Color(0xFF160B30).copy(alpha = 0.55f),
+                    bottomColor = Color.Black.copy(alpha = 0.68f)
+                )
+            }
+
+            drawRoundRect(
+                color = Color(0xFFB9A0FF),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(
+                    width = (cellSize * 0.075f).coerceIn(1.1f, 2.3f)
+                )
+            )
+        }
         BlockSkinOption.Glitched -> {
             val x0 = px + metrics.pad
             val y0 = py + metrics.pad
