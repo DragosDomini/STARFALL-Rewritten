@@ -350,6 +350,14 @@ enum class BlockSkinOption(
         isEvilShop = true,
         quantumCost = 115
     ),
+    BlockOfCreation(
+        id = "BlockOfCreation",
+        displayName = "BLOCK OF CREATION",
+        cost = 0,
+        description = "Prism of origin. Projects your custom image onto blocks.",
+        isEvilShop = true,
+        quantumCost = 45
+    ),
     Glitched(
         id = "Glitched",
         displayName = "Gl1tch3d",
@@ -599,6 +607,7 @@ data class SaveData(
     val ownedClearFx: List<String> = listOf(ClearFxOption.Classic.id),
     val ghostStyle: String = GhostStyleOption.Classic.id,
     val ownedGhostStyles: List<String> = listOf(GhostStyleOption.Classic.id),
+    val hasCustomBlockImage: Boolean = false,
     val highscores: List<HighScoreEntry> = emptyList(),
     val achievements: Map<String, Boolean> = emptyMap()
 )

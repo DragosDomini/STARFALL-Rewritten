@@ -202,6 +202,7 @@ object SaveCodec {
             ownedClearFx = ownedClearFx,
             ghostStyle = ghostStyle,
             ownedGhostStyles = ownedGhostStyles,
+            hasCustomBlockImage = data.optBoolean("hasCustomBlockImage", current.hasCustomBlockImage),
             highscores = highscores,
             achievements = achievements
         )
@@ -236,6 +237,7 @@ object SaveCodec {
         put("ownedClearFx", JSONArray(save.ownedClearFx))
         put("ghostStyle", save.ghostStyle)
         put("ownedGhostStyles", JSONArray(save.ownedGhostStyles))
+        put("hasCustomBlockImage", save.hasCustomBlockImage)
         put("highscores", JSONArray().apply {
             save.highscores.forEach { entry ->
                 put(JSONObject().apply {
@@ -334,6 +336,7 @@ object SaveCodec {
                 ghostStyle = data.optString("ghostStyle", GhostStyleOption.Classic.id)
                     .takeIf { it in ownedGhostStyles } ?: GhostStyleOption.Classic.id,
                 ownedGhostStyles = ownedGhostStyles,
+                hasCustomBlockImage = data.optBoolean("hasCustomBlockImage", false),
                 highscores = scores,
                 achievements = achievements
             )

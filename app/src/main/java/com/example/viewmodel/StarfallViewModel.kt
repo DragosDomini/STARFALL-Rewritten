@@ -32,6 +32,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,6 +49,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 class StarfallViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,6 +59,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     private val _saveState = MutableStateFlow(SaveData())
     val saveState: StateFlow<SaveData> = _saveState.asStateFlow()
+
+    private val _customBlockBitmap = MutableStateFlow<ImageBitmap?>(null)
+    val customBlockBitmap: StateFlow<ImageBitmap?> = _customBlockBitmap.asStateFlow()
 
     private val _gameState = MutableStateFlow(GameSessionState())
     val gameState: StateFlow<GameSessionState> = _gameState.asStateFlow()
@@ -130,6 +141,18 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             val loaded = repository.saveFlow.first()
             _saveState.value = loaded
             syncAudioSettings(loaded)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val file = File(context.filesDir, "custom_block.png")
+            if (file.exists()) {
+                runCatching {
+                    val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                    if (bmp != null) {
+                        _customBlockBitmap.value = bmp.asImageBitmap()
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             audio.voiceAmplitude.collect { amp ->
@@ -1343,10 +1366,44 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         }
         notifyUnlockedAchievements(newlyUnlocked)
         audio.playSfx(SfxType.EVIL_BUY)
-        sayEvil(
-            "* Obsidian sparks crackle over your ${option.displayName} stones.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
-        )
+        if (option == BlockSkinOption.BlockOfCreation) {
+            sayEvil(
+                "* The ancient prism hums with boundless potential.\n\n\"The Block of Creation is yours. Visit Inventory under More to imprint your vision upon the stones.\"",
+                ShopkeeperReaction.PURCHASE
+            )
+        } else {
+            sayEvil(
+                "* Obsidian sparks crackle over your ${option.displayName} stones.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
+                ShopkeeperReaction.PURCHASE
+            )
+        }
+    }
+
+    fun setCustomBlockImage(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val context = getApplication<Application>()
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val original = BitmapFactory.decodeStream(stream)
+                    if (original != null) {
+                        val targetSize = 256
+                        val scaled = Bitmap.createScaledBitmap(original, targetSize, targetSize, true)
+                        val file = File(context.filesDir, "custom_block.png")
+                        FileOutputStream(file).use { out ->
+                            scaled.compress(Bitmap.CompressFormat.PNG, 95, out)
+                        }
+                        if (scaled !== original) {
+                            original.recycle()
+                        }
+                        _customBlockBitmap.value = scaled.asImageBitmap()
+                        updateAndPersist { it.copy(hasCustomBlockImage = true) }
+                        notifyStatus("Block of Creation image updated!")
+                    }
+                }
+            }.onFailure {
+                notifyStatus("Could not load selected image.")
+            }
+        }
     }
 
     fun buyOrEquipEvilMusicTrack(track: GameplayMusicTrack) {

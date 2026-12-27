@@ -24,7 +24,8 @@ Other handy stuff included: local high scores, achievements with custom pop-up n
 
 ## Credits & Shoutouts
 
-- **Logo, Art & Original Music:** **CyndyrAeternum** — for the amazing STARFALL visual identity, shopkeeper art, custom SFX, and cosmic tracks.
+- **Shopkeeper Character & Voice:** Character design, visual look, and voice acting all created, owned, and performed by me!
+- **Logo, Art Illustrations & Original Music:** **CyndyrAeternum** — for the STARFALL visual identity, character art illustrations, custom SFX, and cosmic tracks.
 - **Classic Tetris® Logo:** Originally designed by **Roger Dean** (1997) for The Tetris Company.
 - **Music & Remixes:**
   - *Tetris Theme (Alpha Remix)* by **The Real Alpha (MAARK)**
