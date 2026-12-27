@@ -108,7 +108,7 @@ fun ShopkeeperAvatar(
     val smoothMouthOpenState: State<Float> = animateFloatAsState(
         targetValue = targetOpen,
         animationSpec = tween(
-            durationMillis = if (targetOpen > 0.05f) 60 else 95,
+            durationMillis = if (targetOpen > 0.04f) 35 else 45,
             easing = FastOutSlowInEasing
         ),
         label = "mouth_open_synced"

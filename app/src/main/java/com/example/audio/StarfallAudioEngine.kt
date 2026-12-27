@@ -409,7 +409,7 @@ class StarfallAudioEngine(private val context: Context) {
             // Cut out background noise and distort voice to protect identity
             processVoiceSamples(samples, channels, sampleRate)
 
-            val windowFrames = (sampleRate * 0.020).toInt().coerceAtLeast(1) // 20ms RMS windows
+            val windowFrames = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms RMS windows for ultra-precise lipsync
             val numWindows = ((totalFrames + windowFrames - 1) / windowFrames).coerceAtLeast(1)
             val rawRms = FloatArray(numWindows)
             var peakRms = 1f

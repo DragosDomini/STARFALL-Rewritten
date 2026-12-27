@@ -171,7 +171,7 @@ fun EvilShopkeeperAvatar(
         }
         smoothMouthOpen.animateTo(
             targetValue = target,
-            animationSpec = tween(durationMillis = if (target > smoothMouthOpen.value) 55 else 90)
+            animationSpec = tween(durationMillis = if (target > smoothMouthOpen.value) 35 else 45)
         )
     }
 
