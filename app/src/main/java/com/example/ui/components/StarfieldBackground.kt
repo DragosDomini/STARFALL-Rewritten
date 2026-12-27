@@ -15,9 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import com.example.model.StarfallThemeOption
 import kotlin.random.Random
 
@@ -85,6 +87,69 @@ fun StarfieldBackground(
             StarfallThemeOption.Supernova -> Modifier.background(Color(0xFF09040C))
             StarfallThemeOption.Void -> Modifier.background(Color(0xFF030106))
             StarfallThemeOption.Classic -> Modifier.background(Color(0xFF05040B))
+            StarfallThemeOption.Handheld89 -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF1F3814),
+                        0.5f to Color(0xFF284819),
+                        1.0f to Color(0xFF0F1F09)
+                    )
+                )
+            )
+            StarfallThemeOption.EventHorizon -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF070106),
+                        0.55f to Color(0xFF1B0411),
+                        1.0f to Color(0xFF09020B)
+                    )
+                )
+            )
+            StarfallThemeOption.EclipseRift -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF030106),
+                        0.45f to Color(0xFF120312),
+                        1.0f to Color(0xFF020C14)
+                    )
+                )
+            )
+            StarfallThemeOption.AuroraBorealis -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF03191D),
+                        0.48f to Color(0xFF0B2F3B),
+                        1.0f to Color(0xFF080D24)
+                    )
+                )
+            )
+            StarfallThemeOption.SolarFlare -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF280B04),
+                        0.5f to Color(0xFF1B0706),
+                        1.0f to Color(0xFF0B0308)
+                    )
+                )
+            )
+            StarfallThemeOption.CrimsonAbyss -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF15020C),
+                        0.55f to Color(0xFF09010B),
+                        1.0f to Color(0xFF040006)
+                    )
+                )
+            )
+            StarfallThemeOption.Glitched -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF030109),
+                        0.48f to Color(0xFF0E041A),
+                        1.0f to Color(0xFF020C14)
+                    )
+                )
+            )
         }
     }
 
@@ -136,10 +201,73 @@ fun StarfieldBackground(
                         maxDim * 0.50f
                     )
                     StarfallThemeOption.Starlight -> null
+                    StarfallThemeOption.Handheld89 -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x668BAC0F), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.35f),
+                            radius = maxDim * 0.58f
+                        ),
+                        Offset(w * 0.5f, h * 0.35f),
+                        maxDim * 0.58f
+                    )
+                    StarfallThemeOption.EventHorizon -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66FF2A5F), Color.Transparent),
+                            center = Offset(w * 0.28f, h * 0.26f),
+                            radius = maxDim * 0.50f
+                        ),
+                        Offset(w * 0.28f, h * 0.26f),
+                        maxDim * 0.50f
+                    )
+                    StarfallThemeOption.EclipseRift -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x5500E5FF), Color(0x28FF2A5F), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.28f),
+                            radius = maxDim * 0.54f
+                        ),
+                        Offset(w * 0.5f, h * 0.28f),
+                        maxDim * 0.54f
+                    )
+                    StarfallThemeOption.AuroraBorealis -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x6619FFB5), Color(0x337E4FFF), Color.Transparent),
+                            center = Offset(w * 0.35f, h * 0.22f),
+                            radius = maxDim * 0.62f
+                        ),
+                        Offset(w * 0.35f, h * 0.22f),
+                        maxDim * 0.62f
+                    )
+                    StarfallThemeOption.SolarFlare -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66FF9E2C), Color(0x33FF3B1F), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.18f),
+                            radius = maxDim * 0.58f
+                        ),
+                        Offset(w * 0.5f, h * 0.18f),
+                        maxDim * 0.58f
+                    )
+                    StarfallThemeOption.CrimsonAbyss -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66D61349), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.26f),
+                            radius = maxDim * 0.54f
+                        ),
+                        Offset(w * 0.5f, h * 0.26f),
+                        maxDim * 0.54f
+                    )
+                    StarfallThemeOption.Glitched -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x5500F0FF), Color(0x285BFF7B), Color.Transparent),
+                            center = Offset(w * 0.28f, h * 0.25f),
+                            radius = maxDim * 0.54f
+                        ),
+                        Offset(w * 0.28f, h * 0.25f),
+                        maxDim * 0.54f
+                    )
                 }
 
-                val nebula2 = if (themeOption == StarfallThemeOption.Supernova) {
-                    Triple(
+                val nebula2 = when (themeOption) {
+                    StarfallThemeOption.Supernova -> Triple(
                         Brush.radialGradient(
                             colors = listOf(Color(0x55174C7C), Color.Transparent),
                             center = Offset(w * 0.8f, h * 0.7f),
@@ -148,7 +276,62 @@ fun StarfieldBackground(
                         Offset(w * 0.8f, h * 0.7f),
                         maxDim * 0.45f
                     )
-                } else null
+                    StarfallThemeOption.EventHorizon -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x4800E5FF), Color.Transparent),
+                            center = Offset(w * 0.76f, h * 0.72f),
+                            radius = maxDim * 0.44f
+                        ),
+                        Offset(w * 0.76f, h * 0.72f),
+                        maxDim * 0.44f
+                    )
+                    StarfallThemeOption.EclipseRift -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x52FF3366), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.78f),
+                            radius = maxDim * 0.48f
+                        ),
+                        Offset(w * 0.5f, h * 0.78f),
+                        maxDim * 0.48f
+                    )
+                    StarfallThemeOption.AuroraBorealis -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x5264E8FF), Color.Transparent),
+                            center = Offset(w * 0.72f, h * 0.72f),
+                            radius = maxDim * 0.50f
+                        ),
+                        Offset(w * 0.72f, h * 0.72f),
+                        maxDim * 0.50f
+                    )
+                    StarfallThemeOption.SolarFlare -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x44FF5722), Color.Transparent),
+                            center = Offset(w * 0.25f, h * 0.80f),
+                            radius = maxDim * 0.44f
+                        ),
+                        Offset(w * 0.25f, h * 0.80f),
+                        maxDim * 0.44f
+                    )
+                    StarfallThemeOption.CrimsonAbyss -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x487A0940), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.82f),
+                            radius = maxDim * 0.48f
+                        ),
+                        Offset(w * 0.5f, h * 0.82f),
+                        maxDim * 0.48f
+                    )
+                    StarfallThemeOption.Glitched -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x55FF2B60), Color.Transparent),
+                            center = Offset(w * 0.74f, h * 0.76f),
+                            radius = maxDim * 0.48f
+                        ),
+                        Offset(w * 0.74f, h * 0.76f),
+                        maxDim * 0.48f
+                    )
+                    else -> null
+                }
 
                 onDrawBehind {
                     nebula1?.let { (brush, center, radius) ->
@@ -157,9 +340,87 @@ fun StarfieldBackground(
                     nebula2?.let { (brush, center, radius) ->
                         drawCircle(brush = brush, radius = radius, center = center)
                     }
+                    if (themeOption == StarfallThemeOption.Handheld89) {
+                        val step = 18.dp.toPx()
+                        val gridColor = Color(0x1F9BBC0F)
+                        var gx = 0f
+                        while (gx < size.width) {
+                            drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), 1f)
+                            gx += step
+                        }
+                        var gy = 0f
+                        while (gy < size.height) {
+                            drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), 1f)
+                            gy += step
+                        }
+                    } else if (themeOption == StarfallThemeOption.EclipseRift) {
+                        val eclipseCenter = Offset(size.width * 0.5f, size.height * 0.28f)
+                        val r = minOf(size.width, size.height) * 0.23f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x6600E5FF), Color(0x44FF3366), Color.Transparent),
+                                center = eclipseCenter,
+                                radius = r * 1.65f
+                            ),
+                            radius = r * 1.65f,
+                            center = eclipseCenter
+                        )
+                        drawCircle(
+                            color = Color(0xFF040107),
+                            radius = r,
+                            center = eclipseCenter
+                        )
+                        drawCircle(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color(0xAA00E5FF), Color(0xAAFF3366)),
+                                startX = eclipseCenter.x - r,
+                                endX = eclipseCenter.x + r
+                            ),
+                            radius = r,
+                            center = eclipseCenter,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5.dp.toPx())
+                        )
+                    } else if (themeOption == StarfallThemeOption.CrimsonAbyss) {
+                        val step = 14.dp.toPx()
+                        var gy = 0f
+                        val scanColor = Color(0x16FF3366)
+                        while (gy < size.height) {
+                            drawLine(scanColor, Offset(0f, gy), Offset(size.width, gy), 1f)
+                            gy += step
+                        }
+                    } else if (themeOption == StarfallThemeOption.Glitched) {
+                        val step = 10.dp.toPx()
+                        var gy = 0f
+                        val scanColor = Color(0x1400F0FF)
+                        while (gy < size.height) {
+                            drawLine(scanColor, Offset(0f, gy), Offset(size.width, gy), 1f)
+                            gy += step
+                        }
+                        if (!photoSensitivity) {
+                            val blockColors = listOf(
+                                Color(0x2800F0FF),
+                                Color(0x28FF2B60),
+                                Color(0x245BFF7B)
+                            )
+                            val blockH = 5.dp.toPx()
+                            for (i in 0 until 9) {
+                                val bx = ((i * 0.37f) % 0.82f) * size.width
+                                val by = ((i * 0.29f + 0.08f) % 0.88f) * size.height
+                                val bw = (32 + (i % 4) * 26).dp.toPx()
+                                drawRect(
+                                    color = blockColors[i % blockColors.size],
+                                    topLeft = Offset(bx, by),
+                                    size = Size(bw, blockH)
+                                )
+                            }
+                        }
+                    }
                 }
             }
     ) {
+        val glitchPalette = remember {
+            listOf(Color(0xFF00F0FF), Color(0xFFFF2B60), Color(0xFF5BFF7B))
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -170,6 +431,7 @@ fun StarfieldBackground(
             val driftProgress = driftState?.value ?: 0f
             val starTint = themeOption.starColor
             val isSupernova = themeOption == StarfallThemeOption.Supernova
+            val isGlitched = themeOption == StarfallThemeOption.Glitched
             val d = density
 
             for (idx in stars.indices) {
@@ -184,23 +446,51 @@ fun StarfieldBackground(
                 }
                 val finalAlpha = (s.alpha * if (photoSensitivity) 0.7f else fade).coerceIn(0f, 1f)
                 val radiusPx = s.radiusDp * d
-                val specificColor = if (isSupernova) supernovaColors[idx % 3] else starTint
+                val specificColor = when {
+                    isSupernova -> supernovaColors[idx % 3]
+                    isGlitched -> glitchPalette[idx % 3]
+                    else -> starTint
+                }
                 val center = Offset(x, y)
 
-                if (!photoSensitivity) {
+                if (isGlitched) {
+                    val sz = radiusPx * 2.1f
+                    if (!photoSensitivity) {
+                        drawRect(
+                            color = Color(0xFF00F0FF),
+                            topLeft = Offset(x - sz * 0.5f - d * 1.5f, y - sz * 0.5f),
+                            size = Size(sz, sz),
+                            alpha = finalAlpha * 0.35f
+                        )
+                        drawRect(
+                            color = Color(0xFFFF2B60),
+                            topLeft = Offset(x - sz * 0.5f + d * 1.5f, y - sz * 0.5f),
+                            size = Size(sz, sz),
+                            alpha = finalAlpha * 0.35f
+                        )
+                    }
+                    drawRect(
+                        color = specificColor,
+                        topLeft = Offset(x - sz * 0.5f, y - sz * 0.5f),
+                        size = Size(sz, sz),
+                        alpha = finalAlpha
+                    )
+                } else {
+                    if (!photoSensitivity) {
+                        drawCircle(
+                            color = specificColor,
+                            radius = radiusPx * 2.4f,
+                            center = center,
+                            alpha = finalAlpha * 0.25f
+                        )
+                    }
                     drawCircle(
                         color = specificColor,
-                        radius = radiusPx * 2.4f,
+                        radius = radiusPx,
                         center = center,
-                        alpha = finalAlpha * 0.25f
+                        alpha = finalAlpha
                     )
                 }
-                drawCircle(
-                    color = specificColor,
-                    radius = radiusPx,
-                    center = center,
-                    alpha = finalAlpha
-                )
             }
         }
     }

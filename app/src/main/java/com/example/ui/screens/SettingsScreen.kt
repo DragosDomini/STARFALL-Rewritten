@@ -23,9 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -82,6 +85,7 @@ fun SettingsScreen(
     onExportSave: () -> Unit,
     onImportSave: () -> Unit,
     onOpenAchievements: () -> Unit,
+    onOpenEvilShop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -158,6 +162,8 @@ fun SettingsScreen(
 
             MusicTrackSelectorRow(
                 selectedTrackId = saveData.musicTrack,
+                ownedTrackIds = saveData.ownedMusicTracks,
+                showEvilTracks = saveData.evilShopUnlocked,
                 onSelectTrack = onMusicTrackChange
             )
 
@@ -262,6 +268,66 @@ fun SettingsScreen(
                 testTag = "settings_achievements_button",
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
             )
+
+            // Hidden Geometry Dash-style secret vault door leading to the Evil Shopkeeper
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("settings_evil_shop_door")
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xD9190512))
+                    .border(1.2.dp, Color(0x99FF3366), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenEvilShop)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (saveData.evilShopUnlocked) Icons.Rounded.BlurOn else Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (saveData.evilShopUnlocked) QuantumCyan else QuantumCrimson,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(
+                            if (saveData.evilShopUnlocked) R.string.settings_secret_vault_title
+                            else R.string.settings_secret_vault_hidden_title
+                        ),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.6.sp,
+                        color = Color(0xFFFFC9D6)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (saveData.evilShopUnlocked) R.string.settings_secret_vault_unlocked
+                            else R.string.settings_secret_vault_hidden_subtitle
+                        ),
+                        fontSize = 10.sp,
+                        color = if (saveData.evilShopUnlocked) QuantumCyan else Color(0xFFB38FA0),
+                        maxLines = 1
+                    )
+                }
+                if (saveData.evilShopUnlocked) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Rounded.BlurOn, null, tint = QuantumCyan, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = saveData.quantumDust.toString(),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = QuantumCyan
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -351,9 +417,15 @@ private fun VolumeSliderRow(
 @Composable
 private fun MusicTrackSelectorRow(
     selectedTrackId: String,
+    ownedTrackIds: List<String>,
+    showEvilTracks: Boolean,
     onSelectTrack: (String) -> Unit
 ) {
     val selected = GameplayMusicTrack.fromId(selectedTrackId)
+    val visibleTracks = GameplayMusicTrack.entries.filter {
+        (!it.isSecret || it.id in ownedTrackIds) &&
+            (!it.isEvilShop || showEvilTracks || it.id in ownedTrackIds)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -365,13 +437,14 @@ private fun MusicTrackSelectorRow(
             style = MaterialTheme.typography.bodyLarge,
             color = Color(0xFFD8D0E9)
         )
-        val rows = GameplayMusicTrack.entries.chunked(2)
+        val rows = visibleTracks.chunked(2)
         rows.forEach { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pair.forEach { track ->
+                    val isOwned = track == GameplayMusicTrack.Auto || track.id in ownedTrackIds
                     val isSelected = track == selected
                     Box(
                         modifier = Modifier
@@ -380,11 +453,19 @@ private fun MusicTrackSelectorRow(
                             .testTag("settings_track_${track.id.lowercase()}")
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (isSelected) Color(0xFF472C94) else Color(0xAA0B0714)
+                                when {
+                                    isSelected -> Color(0xFF472C94)
+                                    isOwned -> Color(0xAA0B0714)
+                                    else -> Color(0x66090611)
+                                }
                             )
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) CosmicBorderPrimary else Color(0xFF4A3570),
+                                color = when {
+                                    isSelected -> CosmicBorderPrimary
+                                    isOwned -> Color(0xFF4A3570)
+                                    else -> Color(0xFF312446)
+                                },
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable { onSelectTrack(track.id) }
@@ -392,16 +473,24 @@ private fun MusicTrackSelectorRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = track.label,
+                            text = if (isOwned) track.label else "${track.label} • SHOP",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.sp,
-                            color = if (isSelected) Color.White else Color(0xFFC2B4E0),
-                            maxLines = 1,
+                            fontSize = if (isOwned) 11.sp else 10.sp,
+                            letterSpacing = 0.8.sp,
+                            color = when {
+                                isSelected -> Color.White
+                                isOwned -> Color(0xFFC2B4E0)
+                                else -> Color(0xFF7B6B9B)
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
                     }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }

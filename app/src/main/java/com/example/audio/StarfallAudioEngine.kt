@@ -7,7 +7,10 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.SoundPool
 import com.example.R
+import com.example.model.BlockSfxPackOption
 import com.example.model.GameplayMusicTrack
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ExecutorService
@@ -19,6 +22,7 @@ enum class MusicMode {
     NONE,
     MENU,
     SHOP,
+    EVIL_SHOP,
     GAMEPLAY
 }
 
@@ -41,7 +45,71 @@ enum class SfxType(val resId: Int) {
     VOICE_ACTUALLY_BUY(R.raw.sfx_voice_actually_buy),
     VOICE_MMMM_RICHER(R.raw.sfx_voice_mmmm_richer),
     VOICE_LITTLE_SHORT(R.raw.sfx_voice_little_short),
-    VOICE_NOT_ENOUGH(R.raw.sfx_voice_not_enough_stardust)
+    VOICE_NOT_ENOUGH(R.raw.sfx_voice_not_enough_stardust),
+    EVIL_RIDDLE_LOCKED_1(R.raw.sfx_evil_riddle_locked_1),
+    EVIL_RIDDLE_LOCKED_2(R.raw.sfx_evil_riddle_locked_2),
+    EVIL_RIDDLE_LOCKED_3(R.raw.sfx_evil_riddle_locked_3),
+    EVIL_RIDDLE_LOCKED_SHORT(R.raw.sfx_evil_riddle_locked_short),
+    EVIL_RIDDLE_REVEAL(R.raw.sfx_evil_riddle_reveal),
+    EVIL_RIDDLE_GREET_1(R.raw.sfx_evil_riddle_greet_1),
+    EVIL_RIDDLE_GREET_2(R.raw.sfx_evil_riddle_greet_2),
+    EVIL_RIDDLE_GREET_3(R.raw.sfx_evil_riddle_greet_3),
+    EVIL_RIDDLE_GREET_4(R.raw.sfx_evil_riddle_greet_4),
+    EVIL_RIDDLE_PEEVED_1(R.raw.sfx_evil_riddle_peeved_1),
+    EVIL_RIDDLE_PEEVED_2(R.raw.sfx_evil_riddle_peeved_2),
+    EVIL_RIDDLE_BROKE_1(R.raw.sfx_evil_riddle_broke_1),
+    EVIL_RIDDLE_BROKE_2(R.raw.sfx_evil_riddle_broke_2),
+    EVIL_RIDDLE_BUY(R.raw.sfx_evil_riddle_buy),
+    EVIL_RIDDLE_EQUIP(R.raw.sfx_evil_riddle_equip),
+    CRYSTAL_MOVE(R.raw.sfx_crystal_move),
+    CRYSTAL_ROTATE(R.raw.sfx_crystal_rotate),
+    CRYSTAL_DROP(R.raw.sfx_crystal_drop),
+    CRYSTAL_CLEAR(R.raw.sfx_crystal_clear),
+    RETRO_MOVE(R.raw.sfx_retro_move),
+    RETRO_ROTATE(R.raw.sfx_retro_rotate),
+    RETRO_DROP(R.raw.sfx_retro_drop),
+    RETRO_CLEAR(R.raw.sfx_retro_clear),
+    PLUCK_MOVE(R.raw.sfx_pluck_move),
+    PLUCK_ROTATE(R.raw.sfx_pluck_rotate),
+    PLUCK_DROP(R.raw.sfx_pluck_drop),
+    PLUCK_CLEAR(R.raw.sfx_pluck_clear),
+    SYNTH_MOVE(R.raw.sfx_synth_move),
+    SYNTH_ROTATE(R.raw.sfx_synth_rotate),
+    SYNTH_DROP(R.raw.sfx_synth_drop),
+    SYNTH_CLEAR(R.raw.sfx_synth_clear),
+    POCKET_MOVE(R.raw.sfx_pocket_move),
+    POCKET_ROTATE(R.raw.sfx_pocket_rotate),
+    POCKET_DROP(R.raw.sfx_pocket_drop),
+    POCKET_CLEAR(R.raw.sfx_pocket_clear),
+    EVIL_TAP(R.raw.sfx_evil_tap),
+    EVIL_BUY(R.raw.sfx_evil_buy),
+    VOID_MOVE(R.raw.sfx_void_move),
+    VOID_ROTATE(R.raw.sfx_void_rotate),
+    VOID_DROP(R.raw.sfx_void_drop),
+    VOID_CLEAR(R.raw.sfx_void_clear),
+    QUANTUM_MOVE(R.raw.sfx_quantum_move),
+    QUANTUM_ROTATE(R.raw.sfx_quantum_rotate),
+    QUANTUM_DROP(R.raw.sfx_quantum_drop),
+    QUANTUM_CLEAR(R.raw.sfx_quantum_clear),
+    LASER_MOVE(R.raw.sfx_laser_move),
+    LASER_ROTATE(R.raw.sfx_laser_rotate),
+    LASER_DROP(R.raw.sfx_laser_drop),
+    LASER_CLEAR(R.raw.sfx_laser_clear),
+    HARP_MOVE(R.raw.sfx_harp_move),
+    HARP_ROTATE(R.raw.sfx_harp_rotate),
+    HARP_DROP(R.raw.sfx_harp_drop),
+    HARP_CLEAR(R.raw.sfx_harp_clear),
+    ABYSS_MOVE(R.raw.sfx_abyss_move),
+    ABYSS_ROTATE(R.raw.sfx_abyss_rotate),
+    ABYSS_DROP(R.raw.sfx_abyss_drop),
+    ABYSS_CLEAR(R.raw.sfx_abyss_clear),
+    GLITCH_MOVE(R.raw.sfx_glitch_move),
+    GLITCH_ROTATE(R.raw.sfx_glitch_rotate),
+    GLITCH_DROP(R.raw.sfx_glitch_drop),
+    GLITCH_CLEAR(R.raw.sfx_glitch_clear),
+    GLITCH_EASTER_EGG(R.raw.sfx_glitch_easter_egg),
+    VAULT_REVEAL(R.raw.sfx_vault_reveal),
+    ACHIEVEMENT_UNLOCK(R.raw.sfx_achievement)
 }
 
 class StarfallAudioEngine(private val context: Context) {
@@ -52,8 +120,13 @@ class StarfallAudioEngine(private val context: Context) {
     private var currentMusicResId: Int? = null
     private var currentMusicMode: MusicMode = MusicMode.NONE
     private var selectedGameplayTrack: GameplayMusicTrack = GameplayMusicTrack.Auto
+    private var selectedBlockSfxPack: BlockSfxPackOption = BlockSfxPackOption.Classic
+    private var ownedGameplayTracks: List<GameplayMusicTrack> = listOf(GameplayMusicTrack.Classic)
     private var gameplayAutoIndex: Int = 0
+    private val _previewingTrackId = MutableStateFlow<String?>(null)
+    val previewingTrackId: StateFlow<String?> = _previewingTrackId
     private val musicTransitionGen = AtomicInteger(0)
+    private val sfxPreviewGen = AtomicInteger(0)
     private val musicLock = Any()
 
     private val musicExecutor: ExecutorService = Executors.newSingleThreadExecutor(
@@ -61,12 +134,6 @@ class StarfallAudioEngine(private val context: Context) {
     )
     private val sfxExecutor: ExecutorService = Executors.newCachedThreadPool(
         ThreadFactory { r -> Thread(r, "starfall-audio-worker").apply { isDaemon = true } }
-    )
-
-    private val gameplayTrackPool = listOf(
-        R.raw.starfall_theme,
-        R.raw.music_gameplay_drift,
-        R.raw.music_gameplay_zenith
     )
 
     private var reversedPauseSamples: ShortArray? = null
@@ -78,6 +145,9 @@ class StarfallAudioEngine(private val context: Context) {
     private var muted = false
     private var musicVolume = 0.45f
     private var sfxVolume = 0.32f
+    @Volatile
+    private var musicDuckFactor = 1f
+    private val duckGen = AtomicInteger(0)
     private var shouldPlayMusic = false
 
     init {
@@ -112,7 +182,8 @@ class StarfallAudioEngine(private val context: Context) {
         this.sfxVolume = (sfxVolumePercent / 100f).coerceIn(0f, 1f)
 
         synchronized(musicLock) {
-            runCatching { musicPlayer?.setVolume(musicVolume, musicVolume) }
+            val effectiveMusicVol = (musicVolume * musicDuckFactor).coerceIn(0f, 1f)
+            runCatching { musicPlayer?.setVolume(effectiveMusicVol, effectiveMusicVol) }
             runCatching { gameEndPlayer?.setVolume(musicVolume, musicVolume) }
         }
 
@@ -125,8 +196,109 @@ class StarfallAudioEngine(private val context: Context) {
 
     fun playSfx(type: SfxType) {
         if (!sfxEnabled || muted || sfxVolume <= 0f) return
-        val id = soundIds[type] ?: return
+        val resolved = resolveBlockPackSfx(type, selectedBlockSfxPack)
+        val id = soundIds[resolved] ?: return
         soundPool.play(id, sfxVolume, sfxVolume, 1, 0, 1f)
+    }
+
+    fun playAchievementSfx() {
+        if (!sfxEnabled || muted || sfxVolume <= 0f) return
+        val id = soundIds[SfxType.ACHIEVEMENT_UNLOCK] ?: return
+        val vol = (sfxVolume * 1.35f).coerceIn(0.25f, 1f)
+        soundPool.play(id, vol, vol, 2, 0, 1f)
+    }
+
+    private fun resolveBlockPackSfx(type: SfxType, pack: BlockSfxPackOption): SfxType {
+        return when (type) {
+            SfxType.MOVE -> when (pack) {
+                BlockSfxPackOption.Classic -> SfxType.MOVE
+                BlockSfxPackOption.Crystal -> SfxType.CRYSTAL_MOVE
+                BlockSfxPackOption.Retro8Bit -> SfxType.RETRO_MOVE
+                BlockSfxPackOption.SoftPluck -> SfxType.PLUCK_MOVE
+                BlockSfxPackOption.ArcadeLaser -> SfxType.LASER_MOVE
+                BlockSfxPackOption.CosmicSynth -> SfxType.SYNTH_MOVE
+                BlockSfxPackOption.Pocket89 -> SfxType.POCKET_MOVE
+                BlockSfxPackOption.CelestialHarp -> SfxType.HARP_MOVE
+                BlockSfxPackOption.VoidCrack -> SfxType.VOID_MOVE
+                BlockSfxPackOption.QuantumPulse -> SfxType.QUANTUM_MOVE
+                BlockSfxPackOption.AbyssalChoir -> SfxType.ABYSS_MOVE
+                BlockSfxPackOption.Glitched -> SfxType.GLITCH_MOVE
+            }
+            SfxType.ROTATE -> when (pack) {
+                BlockSfxPackOption.Classic -> SfxType.ROTATE
+                BlockSfxPackOption.Crystal -> SfxType.CRYSTAL_ROTATE
+                BlockSfxPackOption.Retro8Bit -> SfxType.RETRO_ROTATE
+                BlockSfxPackOption.SoftPluck -> SfxType.PLUCK_ROTATE
+                BlockSfxPackOption.ArcadeLaser -> SfxType.LASER_ROTATE
+                BlockSfxPackOption.CosmicSynth -> SfxType.SYNTH_ROTATE
+                BlockSfxPackOption.Pocket89 -> SfxType.POCKET_ROTATE
+                BlockSfxPackOption.CelestialHarp -> SfxType.HARP_ROTATE
+                BlockSfxPackOption.VoidCrack -> SfxType.VOID_ROTATE
+                BlockSfxPackOption.QuantumPulse -> SfxType.QUANTUM_ROTATE
+                BlockSfxPackOption.AbyssalChoir -> SfxType.ABYSS_ROTATE
+                BlockSfxPackOption.Glitched -> SfxType.GLITCH_ROTATE
+            }
+            SfxType.DROP -> when (pack) {
+                BlockSfxPackOption.Classic -> SfxType.DROP
+                BlockSfxPackOption.Crystal -> SfxType.CRYSTAL_DROP
+                BlockSfxPackOption.Retro8Bit -> SfxType.RETRO_DROP
+                BlockSfxPackOption.SoftPluck -> SfxType.PLUCK_DROP
+                BlockSfxPackOption.ArcadeLaser -> SfxType.LASER_DROP
+                BlockSfxPackOption.CosmicSynth -> SfxType.SYNTH_DROP
+                BlockSfxPackOption.Pocket89 -> SfxType.POCKET_DROP
+                BlockSfxPackOption.CelestialHarp -> SfxType.HARP_DROP
+                BlockSfxPackOption.VoidCrack -> SfxType.VOID_DROP
+                BlockSfxPackOption.QuantumPulse -> SfxType.QUANTUM_DROP
+                BlockSfxPackOption.AbyssalChoir -> SfxType.ABYSS_DROP
+                BlockSfxPackOption.Glitched -> SfxType.GLITCH_DROP
+            }
+            SfxType.LINE_CLEAR -> when (pack) {
+                BlockSfxPackOption.Classic -> SfxType.LINE_CLEAR
+                BlockSfxPackOption.Crystal -> SfxType.CRYSTAL_CLEAR
+                BlockSfxPackOption.Retro8Bit -> SfxType.RETRO_CLEAR
+                BlockSfxPackOption.SoftPluck -> SfxType.PLUCK_CLEAR
+                BlockSfxPackOption.ArcadeLaser -> SfxType.LASER_CLEAR
+                BlockSfxPackOption.CosmicSynth -> SfxType.SYNTH_CLEAR
+                BlockSfxPackOption.Pocket89 -> SfxType.POCKET_CLEAR
+                BlockSfxPackOption.CelestialHarp -> SfxType.HARP_CLEAR
+                BlockSfxPackOption.VoidCrack -> SfxType.VOID_CLEAR
+                BlockSfxPackOption.QuantumPulse -> SfxType.QUANTUM_CLEAR
+                BlockSfxPackOption.AbyssalChoir -> SfxType.ABYSS_CLEAR
+                BlockSfxPackOption.Glitched -> SfxType.GLITCH_CLEAR
+            }
+            else -> type
+        }
+    }
+
+    fun setBlockSfxPack(packId: String) {
+        selectedBlockSfxPack = BlockSfxPackOption.fromId(packId)
+    }
+
+    fun previewBlockSfxPack(packId: String) {
+        val pack = BlockSfxPackOption.fromId(packId)
+        if (!sfxEnabled || muted || sfxVolume <= 0f) return
+        val gen = sfxPreviewGen.incrementAndGet()
+        val sequence = listOf(
+            SfxType.MOVE to 110L,
+            SfxType.ROTATE to 130L,
+            SfxType.DROP to 170L,
+            SfxType.LINE_CLEAR to 0L
+        )
+        runCatching {
+            sfxExecutor.execute {
+                for ((baseType, pauseMs) in sequence) {
+                    if (sfxPreviewGen.get() != gen) return@execute
+                    val sfx = resolveBlockPackSfx(baseType, pack)
+                    val id = soundIds[sfx]
+                    if (id != null) {
+                        soundPool.play(id, sfxVolume, sfxVolume, 1, 0, 1f)
+                    }
+                    if (pauseMs > 0L) {
+                        runCatching { Thread.sleep(pauseMs) }
+                    }
+                }
+            }
+        }
     }
 
     private data class DecodedVoice(
@@ -148,6 +320,12 @@ class StarfallAudioEngine(private val context: Context) {
     private val _isVoicePlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
     val isVoicePlaying: kotlinx.coroutines.flow.StateFlow<Boolean> = _isVoicePlaying
 
+    private val _evilVoiceAmplitude = kotlinx.coroutines.flow.MutableStateFlow(0f)
+    val evilVoiceAmplitude: kotlinx.coroutines.flow.StateFlow<Float> = _evilVoiceAmplitude
+
+    private val _isEvilVoicePlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isEvilVoicePlaying: kotlinx.coroutines.flow.StateFlow<Boolean> = _isEvilVoicePlaying
+
     fun stopShopkeeperVoice() {
         voiceGeneration.incrementAndGet()
         val prev = activeVoiceTrack
@@ -160,6 +338,37 @@ class StarfallAudioEngine(private val context: Context) {
         }
         _voiceAmplitude.value = 0f
         _isVoicePlaying.value = false
+        _evilVoiceAmplitude.value = 0f
+        _isEvilVoicePlaying.value = false
+        setMusicDucked(false)
+    }
+
+    fun stopEvilVoice() {
+        stopShopkeeperVoice()
+    }
+
+    private fun setMusicDucked(ducked: Boolean) {
+        val targetDuck = if (ducked) 0.16f else 1f
+        val startDuck = musicDuckFactor
+        if (kotlin.math.abs(targetDuck - startDuck) < 0.01f) return
+        val gen = duckGen.incrementAndGet()
+        runCatching {
+            sfxExecutor.execute {
+                val steps = if (ducked) 6 else 10
+                val sleepMs = if (ducked) 18L else 24L
+                for (i in 1..steps) {
+                    if (duckGen.get() != gen) return@execute
+                    val t = i.toFloat() / steps
+                    val factor = startDuck + (targetDuck - startDuck) * t
+                    musicDuckFactor = factor
+                    synchronized(musicLock) {
+                        val eff = (musicVolume * factor).coerceIn(0f, 1f)
+                        runCatching { musicPlayer?.setVolume(eff, eff) }
+                    }
+                    runCatching { Thread.sleep(sleepMs) }
+                }
+            }
+        }
     }
 
     private fun decodeVoiceWav(type: SfxType): DecodedVoice? {
@@ -240,6 +449,29 @@ class StarfallAudioEngine(private val context: Context) {
     }
 
     fun playShopkeeperVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
+        playVoiceInternal(
+            type = type,
+            ampFlow = _voiceAmplitude,
+            playingFlow = _isVoicePlaying,
+            onFinished = onFinished
+        )
+    }
+
+    fun playEvilVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
+        playVoiceInternal(
+            type = type,
+            ampFlow = _evilVoiceAmplitude,
+            playingFlow = _isEvilVoicePlaying,
+            onFinished = onFinished
+        )
+    }
+
+    private fun playVoiceInternal(
+        type: SfxType,
+        ampFlow: kotlinx.coroutines.flow.MutableStateFlow<Float>,
+        playingFlow: kotlinx.coroutines.flow.MutableStateFlow<Boolean>,
+        onFinished: (() -> Unit)?
+    ) {
         stopShopkeeperVoice()
         if (!sfxEnabled || muted || sfxVolume <= 0f) {
             onFinished?.invoke()
@@ -247,7 +479,9 @@ class StarfallAudioEngine(private val context: Context) {
         }
 
         val myGen = voiceGeneration.get()
-        val vol = sfxVolume.coerceIn(0.05f, 1f)
+        // Boost shopkeeper voice clarity relative to SFX slider so speech always cuts above music
+        val vol = (sfxVolume * 1.75f).coerceIn(0.40f, 1f)
+        setMusicDucked(true)
 
         runCatching {
             sfxExecutor.execute {
@@ -256,77 +490,78 @@ class StarfallAudioEngine(private val context: Context) {
                     val voice = decodeVoiceWav(type) ?: return@execute
                     if (voiceGeneration.get() != myGen) return@execute
 
-                val totalFrames = voice.samples.size / voice.channels
-                val effectiveSampleRate = voice.sampleRate
-                val channelConfig = if (voice.channels >= 2) {
-                    AudioFormat.CHANNEL_OUT_STEREO
-                } else {
-                    AudioFormat.CHANNEL_OUT_MONO
-                }
-                val byteCount = voice.samples.size * 2
-
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(effectiveSampleRate)
-                            .setChannelMask(channelConfig)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(byteCount)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                val written = track.write(voice.samples, 0, voice.samples.size)
-                if (written <= 0 || voiceGeneration.get() != myGen) return@execute
-
-                track.setVolume(vol)
-                activeVoiceTrack = track
-                _isVoicePlaying.value = true
-                _voiceAmplitude.value = 0f
-                val startMs = System.currentTimeMillis()
-                val totalDurationMs = (totalFrames.toDouble() / effectiveSampleRate * 1000.0).toLong()
-                track.play()
-
-                while (voiceGeneration.get() == myGen) {
-                    val elapsedMs = System.currentTimeMillis() - startMs
-                    val headFrames = runCatching { track.playbackHeadPosition.coerceAtLeast(0) }.getOrDefault(0)
-                    val fallbackFrames = (elapsedMs / 1000.0 * effectiveSampleRate).toLong()
-                    // Prefer real AudioTrack playback head; fall back smoothly if virtual sink reports 0
-                    val currentFrame = if (headFrames > 0) headFrames.toLong() else fallbackFrames
-
-                    if (currentFrame >= totalFrames || elapsedMs >= totalDurationMs + 500L) {
-                        break
+                    val totalFrames = voice.samples.size / voice.channels
+                    val effectiveSampleRate = voice.sampleRate
+                    val channelConfig = if (voice.channels >= 2) {
+                        AudioFormat.CHANNEL_OUT_STEREO
+                    } else {
+                        AudioFormat.CHANNEL_OUT_MONO
                     }
+                    val byteCount = voice.samples.size * 2
 
-                    val envIdx = (currentFrame / voice.windowFrames).toInt()
-                        .coerceIn(0, voice.envelope.lastIndex)
-                    _voiceAmplitude.value = voice.envelope[envIdx]
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(effectiveSampleRate)
+                                .setChannelMask(channelConfig)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(byteCount)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
 
-                    Thread.sleep(20L)
-                }
-            } catch (_: Throwable) {
-                // Keep playback safe across device audio quirks
-            } finally {
-                if (track != null) {
-                    runCatching { track.stop() }
-                    runCatching { track.release() }
-                    if (activeVoiceTrack === track) {
-                        activeVoiceTrack = null
+                    val written = track.write(voice.samples, 0, voice.samples.size)
+                    if (written <= 0 || voiceGeneration.get() != myGen) return@execute
+
+                    track.setVolume(vol)
+                    activeVoiceTrack = track
+                    playingFlow.value = true
+                    ampFlow.value = 0f
+                    val startMs = System.currentTimeMillis()
+                    val totalDurationMs = (totalFrames.toDouble() / effectiveSampleRate * 1000.0).toLong()
+                    track.play()
+
+                    while (voiceGeneration.get() == myGen) {
+                        val elapsedMs = System.currentTimeMillis() - startMs
+                        val headFrames = runCatching { track.playbackHeadPosition.coerceAtLeast(0) }.getOrDefault(0)
+                        val fallbackFrames = (elapsedMs / 1000.0 * effectiveSampleRate).toLong()
+                        // Prefer real AudioTrack playback head; fall back smoothly if virtual sink reports 0
+                        val currentFrame = if (headFrames > 0) headFrames.toLong() else fallbackFrames
+
+                        if (currentFrame >= totalFrames || elapsedMs >= totalDurationMs + 500L) {
+                            break
+                        }
+
+                        val envIdx = (currentFrame / voice.windowFrames).toInt()
+                            .coerceIn(0, voice.envelope.lastIndex)
+                        ampFlow.value = voice.envelope[envIdx]
+
+                        Thread.sleep(20L)
+                    }
+                } catch (_: Throwable) {
+                    // Keep playback safe across device audio quirks
+                } finally {
+                    if (track != null) {
+                        runCatching { track.stop() }
+                        runCatching { track.release() }
+                        if (activeVoiceTrack === track) {
+                            activeVoiceTrack = null
+                        }
+                    }
+                    if (voiceGeneration.get() == myGen) {
+                        ampFlow.value = 0f
+                        playingFlow.value = false
+                        setMusicDucked(false)
+                        onFinished?.invoke()
                     }
                 }
-                if (voiceGeneration.get() == myGen) {
-                    _voiceAmplitude.value = 0f
-                    _isVoicePlaying.value = false
-                    onFinished?.invoke()
-                }
-            }
             }
         }
     }
@@ -380,19 +615,55 @@ class StarfallAudioEngine(private val context: Context) {
         }
     }
 
+    fun setOwnedMusicTracks(trackIds: List<String>) {
+        val resolved = trackIds
+            .mapNotNull { id -> GameplayMusicTrack.entries.firstOrNull { it.id == id && it != GameplayMusicTrack.Auto } }
+            .distinct()
+        ownedGameplayTracks = resolved.ifEmpty { listOf(GameplayMusicTrack.Classic) }
+    }
+
     fun setGameplayTrack(trackId: String) {
         val nextTrack = GameplayMusicTrack.fromId(trackId)
         val changed = nextTrack != selectedGameplayTrack
         selectedGameplayTrack = nextTrack
-        if (changed && currentMusicMode == MusicMode.GAMEPLAY && shouldPlayMusic && musicEnabled && !muted) {
+        if (changed && _previewingTrackId.value == null && currentMusicMode == MusicMode.GAMEPLAY && shouldPlayMusic && musicEnabled && !muted) {
             val targetRes = resolveMusicResId(MusicMode.GAMEPLAY)
             startMusicInternal(forceResId = targetRes)
+        }
+    }
+
+    fun previewShopMusic(trackId: String) {
+        val track = GameplayMusicTrack.fromId(trackId)
+        if (track == GameplayMusicTrack.Auto) return
+        if (_previewingTrackId.value == track.id) {
+            stopMusicPreview()
+            return
+        }
+        _previewingTrackId.value = track.id
+        if (!musicEnabled || muted) return
+        shouldPlayMusic = true
+        stopGameEndMusic()
+        startMusicInternal(forceResId = trackResId(track))
+    }
+
+    fun stopMusicPreview() {
+        val wasPreviewing = _previewingTrackId.value != null
+        _previewingTrackId.value = null
+        if (wasPreviewing && musicEnabled && !muted && shouldPlayMusic) {
+            when (currentMusicMode) {
+                MusicMode.SHOP -> startMusicInternal(forceResId = R.raw.music_shop)
+                MusicMode.EVIL_SHOP -> startMusicInternal(forceResId = R.raw.music_evil_shop)
+                else -> Unit
+            }
         }
     }
 
     fun setMusicMode(mode: MusicMode) {
         val modeChanged = mode != currentMusicMode
         currentMusicMode = mode
+        if (mode != MusicMode.SHOP && mode != MusicMode.EVIL_SHOP) {
+            _previewingTrackId.value = null
+        }
 
         if (mode == MusicMode.NONE) {
             shouldPlayMusic = false
@@ -408,7 +679,11 @@ class StarfallAudioEngine(private val context: Context) {
             return
         }
 
-        val targetRes = resolveMusicResId(mode)
+        val targetRes = if ((mode == MusicMode.SHOP || mode == MusicMode.EVIL_SHOP) && _previewingTrackId.value != null) {
+            trackResId(GameplayMusicTrack.fromId(_previewingTrackId.value!!))
+        } else {
+            resolveMusicResId(mode)
+        }
         if (modeChanged || currentMusicResId != targetRes) {
             startMusicInternal(forceResId = targetRes)
         } else {
@@ -425,15 +700,29 @@ class StarfallAudioEngine(private val context: Context) {
         }
     }
 
+    private fun trackResId(track: GameplayMusicTrack): Int = when (track) {
+        GameplayMusicTrack.Auto -> trackResId(ownedGameplayTracks[gameplayAutoIndex % ownedGameplayTracks.size])
+        GameplayMusicTrack.Classic -> R.raw.starfall_theme
+        GameplayMusicTrack.NeonOrbit -> R.raw.music_gameplay_drift
+        GameplayMusicTrack.GlassHorizon -> R.raw.music_gameplay_zenith
+        GameplayMusicTrack.SolarisWaltz -> R.raw.music_gameplay_solaris
+        GameplayMusicTrack.MidnightArcade -> R.raw.music_gameplay_midnight
+        GameplayMusicTrack.AstralLoFi -> R.raw.music_gameplay_lofi
+        GameplayMusicTrack.Hyperdrive808 -> R.raw.music_gameplay_hyperdrive
+        GameplayMusicTrack.FolkTypeA -> R.raw.music_gameplay_type_a
+        GameplayMusicTrack.TetrisAlphaRemix -> R.raw.music_gameplay_tetris_alpha
+        GameplayMusicTrack.VoidProtocol -> R.raw.music_evil_void_protocol
+        GameplayMusicTrack.CrimsonPulse -> R.raw.music_evil_crimson_pulse
+        GameplayMusicTrack.ObsidianFugue -> R.raw.music_evil_obsidian_fugue
+        GameplayMusicTrack.Tetris99 -> R.raw.music_evil_tetris_99
+        GameplayMusicTrack.Glitched -> R.raw.music_gameplay_glitched
+    }
+
     private fun resolveMusicResId(mode: MusicMode): Int = when (mode) {
         MusicMode.MENU -> R.raw.music_menu
         MusicMode.SHOP -> R.raw.music_shop
-        MusicMode.GAMEPLAY -> when (selectedGameplayTrack) {
-            GameplayMusicTrack.Auto -> gameplayTrackPool[gameplayAutoIndex % gameplayTrackPool.size]
-            GameplayMusicTrack.Classic -> R.raw.starfall_theme
-            GameplayMusicTrack.NeonOrbit -> R.raw.music_gameplay_drift
-            GameplayMusicTrack.GlassHorizon -> R.raw.music_gameplay_zenith
-        }
+        MusicMode.EVIL_SHOP -> R.raw.music_evil_shop
+        MusicMode.GAMEPLAY -> trackResId(selectedGameplayTrack)
         MusicMode.NONE -> R.raw.music_menu
     }
 
@@ -483,7 +772,8 @@ class StarfallAudioEngine(private val context: Context) {
             val existing = musicPlayer
             if (existing != null && currentMusicResId == targetRes) {
                 runCatching {
-                    existing.setVolume(musicVolume, musicVolume)
+                    val eff = (musicVolume * musicDuckFactor).coerceIn(0f, 1f)
+                    existing.setVolume(eff, eff)
                     if (!existing.isPlaying) {
                         existing.start()
                     }
@@ -495,7 +785,7 @@ class StarfallAudioEngine(private val context: Context) {
         // Smooth quick cross-switch on a serialized background executor so UI stays locked at 60/120fps
         runCatching {
             musicExecutor.execute {
-                val targetVol = musicVolume
+                val targetVol = (musicVolume * musicDuckFactor).coerceIn(0f, 1f)
                 val oldPlayer = synchronized(musicLock) { musicPlayer }
 
                 // Brief fade out of previous track (120ms)
@@ -523,7 +813,10 @@ class StarfallAudioEngine(private val context: Context) {
 
             if (musicTransitionGen.get() != gen || !shouldPlayMusic || !musicEnabled || muted) return@execute
 
-            val autoAdvance = currentMusicMode == MusicMode.GAMEPLAY && selectedGameplayTrack == GameplayMusicTrack.Auto
+            val autoAdvance = currentMusicMode == MusicMode.GAMEPLAY &&
+                selectedGameplayTrack == GameplayMusicTrack.Auto &&
+                ownedGameplayTracks.size > 1 &&
+                _previewingTrackId.value == null
             val newPlayer = runCatching {
                 MediaPlayer.create(context, targetRes)?.apply {
                     isLooping = !autoAdvance
@@ -532,8 +825,8 @@ class StarfallAudioEngine(private val context: Context) {
                         setOnCompletionListener { mp ->
                             val stillActive = synchronized(musicLock) { musicPlayer === mp }
                             if (stillActive && shouldPlayMusic && musicEnabled && !muted && currentMusicMode == MusicMode.GAMEPLAY) {
-                                gameplayAutoIndex = (gameplayAutoIndex + 1) % gameplayTrackPool.size
-                                startMusicInternal(forceResId = gameplayTrackPool[gameplayAutoIndex])
+                                gameplayAutoIndex = (gameplayAutoIndex + 1) % ownedGameplayTracks.size
+                                startMusicInternal(forceResId = trackResId(ownedGameplayTracks[gameplayAutoIndex]))
                             }
                         }
                     }
@@ -555,7 +848,7 @@ class StarfallAudioEngine(private val context: Context) {
             val inSteps = 9
             for (i in 1..inSteps) {
                 if (musicTransitionGen.get() != gen) return@execute
-                val v = (i.toFloat() / inSteps) * musicVolume
+                val v = ((i.toFloat() / inSteps) * musicVolume * musicDuckFactor).coerceIn(0f, 1f)
                 synchronized(musicLock) {
                     runCatching {
                         if (musicPlayer === newPlayer) {

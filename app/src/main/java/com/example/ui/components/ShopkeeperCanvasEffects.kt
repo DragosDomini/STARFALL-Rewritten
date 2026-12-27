@@ -47,17 +47,6 @@ internal class ShopkeeperPathCache {
     val sparklePath = Path()
     val glintPath = Path()
     val eyebrowPath = Path()
-    val handPath = Path()
-    val propArmPath = Path()
-    val tapArmPath = Path()
-    val propPawPath = Path()
-    val foldedLeftPath = Path()
-    val foldedRightPath = Path()
-    val bottlePath = Path()
-    val giftBoxPath = Path()
-    val sighPath = Path()
-    val gestureArmPath = Path()
-    val pointArmPath = Path()
 }
 
 internal fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
@@ -652,469 +641,71 @@ internal fun DrawScope.drawShopCounterLedge(
 }
 
 /**
- * Idle animation of him resting his cheek in his left paw and gently tapping the counter bored
- * with his right hand's claws in a realistic rhythmic sequence.
- */
-internal fun DrawScope.drawShopkeeperIdleBoredPose(
-    w: Float,
-    h: Float,
-    idleProgress: Float,
-    timeSec: Float,
-    cache: ShopkeeperPathCache
-) {
-    if (idleProgress <= 0.01f) return
-    val sx = w / 896f
-    val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-
-    // Palette matching the nekodragon's lavender/lilac coat
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
-    val furShadow = Color(0xFF6553A2)
-    val pawPadPink = Color(0xFFE0AEC9)
-
-    // 1. LEFT ARM & PAW PROPPING JAW/CHEEK (viewer's left: x ~ 290..370, y ~ 460..660)
-    // Soft shadow under jaw from propping paw
-    drawCircle(
-        color = Color(0xFF382352).copy(alpha = 0.32f * idleProgress),
-        radius = 28f * sx,
-        center = Offset(348f * sx, 495f * sy)
-    )
-
-    val armPath = cache.propArmPath.apply {
-        reset()
-        moveTo(246f * sx, 680f * sy)
-        cubicTo(260f * sx, 580f * sy, 305f * sx, 520f * sy, 342f * sx, 492f * sy)
-        lineTo(368f * sx, 502f * sy)
-        cubicTo(342f * sx, 545f * sy, 302f * sx, 615f * sy, 290f * sx, 690f * sy)
-        close()
-    }
-    drawPath(
-        path = armPath,
-        brush = Brush.linearGradient(
-            colors = listOf(furTop, furMid, furShadow),
-            start = Offset(340f * sx, 490f * sy),
-            end = Offset(250f * sx, 680f * sy)
-        ),
-        alpha = idleProgress
-    )
-    drawPath(path = armPath, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = idleProgress)
-
-    // Curled paw propping cheek
-    val pawPath = cache.propPawPath.apply {
-        reset()
-        // Wrist base
-        moveTo(340f * sx, 500f * sy)
-        // Back of hand curving around jaw
-        cubicTo(320f * sx, 492f * sy, 312f * sx, 468f * sy, 332f * sx, 456f * sy)
-        // Fingers curled along cheek
-        cubicTo(348f * sx, 448f * sy, 368f * sx, 452f * sy, 372f * sx, 472f * sy)
-        // Thumb resting under chin
-        cubicTo(376f * sx, 488f * sy, 362f * sx, 510f * sy, 345f * sx, 506f * sy)
-        close()
-    }
-    drawPath(
-        path = pawPath,
-        brush = Brush.verticalGradient(
-            colors = listOf(furTop, furMid),
-            startY = 448f * sy,
-            endY = 512f * sy
-        ),
-        alpha = idleProgress
-    )
-    drawPath(path = pawPath, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = idleProgress)
-
-    // Finger separation creases & cute paw pad hint
-    drawLine(
-        color = ink,
-        start = Offset(344f * sx, 452f * sy),
-        end = Offset(348f * sx, 475f * sy),
-        strokeWidth = inkW * 0.8f,
-        alpha = idleProgress
-    )
-    drawLine(
-        color = ink,
-        start = Offset(358f * sx, 454f * sy),
-        end = Offset(362f * sx, 478f * sy),
-        strokeWidth = inkW * 0.8f,
-        alpha = idleProgress
-    )
-    drawCircle(
-        color = pawPadPink.copy(alpha = 0.55f * idleProgress),
-        radius = 5.5f * sx,
-        center = Offset(342f * sx, 484f * sy)
-    )
-
-    // 2. RIGHT PAW ON COUNTER LEDGE WITH 4 RHYTHMICALLY TAPPING CLAWS
-    val counterH = h * 0.036f
-    val topY = h - counterH
-
-    // Wrist / arm resting forward on counter
-    val tapArm = cache.tapArmPath.apply {
-        reset()
-        moveTo(618f * sx, topY - 74f * sy)
-        cubicTo(600f * sx, topY - 44f * sy, 574f * sx, topY - 22f * sy, 545f * sx, topY - 8f * sy)
-        lineTo(584f * sx, topY + 4f * sy)
-        cubicTo(612f * sx, topY - 14f * sy, 638f * sx, topY - 38f * sy, 650f * sx, topY - 68f * sy)
-        close()
-    }
-    drawPath(
-        path = tapArm,
-        brush = Brush.verticalGradient(
-            colors = listOf(furMid, furShadow),
-            startY = topY - 74f * sy,
-            endY = topY + 4f * sy
-        ),
-        alpha = idleProgress
-    )
-    drawPath(path = tapArm, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = idleProgress)
-
-    // Tapping cycle over 2.2 seconds:
-    // 4 fingers tap in sequence: Pinky (F4), Ring (F3), Middle (F2), Index (F1)
-    val cycle = ((timeSec * 2.2f) % 2.4f)
-    val tapLifts = FloatArray(4)
-    val tapRipples = FloatArray(4)
-
-    val fingerSlots = arrayOf(0.00f to 0.20f, 0.16f to 0.36f, 0.32f to 0.52f, 0.48f to 0.68f)
-    for (i in 0..3) {
-        val (st, en) = fingerSlots[i]
-        if (cycle in st..en) {
-            val norm = (cycle - st) / (en - st)
-            tapLifts[i] = sin(norm * PI.toFloat()) * 6.5f * sy
-        }
-        val strikeTime = st + (en - st) * 0.85f
-        if (cycle >= strikeTime && cycle <= strikeTime + 0.35f) {
-            tapRipples[i] = 1f - ((cycle - strikeTime) / 0.35f)
-        }
-    }
-
-    val fingerX = floatArrayOf(522f, 538f, 554f, 570f)
-    val fingerLengths = floatArrayOf(22f, 26f, 25f, 20f)
-
-    for (i in 0..3) {
-        val fx = fingerX[i] * sx
-        val baseFy = topY - 6f * sy
-        val tipFy = topY + 2f * sy - tapLifts[i]
-        val fLen = fingerLengths[i] * sy
-
-        val fPath = cache.handPath.apply {
-            reset()
-            moveTo(fx - 6f * sx, baseFy - fLen * 0.4f)
-            cubicTo(fx - 7f * sx, tipFy - 6f * sy, fx - 5f * sx, tipFy, fx, tipFy + 2f * sy)
-            cubicTo(fx + 5f * sx, tipFy, fx + 7f * sx, tipFy - 6f * sy, fx + 6f * sx, baseFy - fLen * 0.4f)
-            close()
-        }
-        drawPath(
-            path = fPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(furTop, furMid),
-                startY = baseFy - fLen,
-                endY = tipFy + 2f * sy
-            ),
-            alpha = idleProgress
-        )
-        drawPath(path = fPath, color = ink, style = Stroke(width = inkW * 0.85f, cap = StrokeCap.Round), alpha = idleProgress)
-
-        // Cute dark claw tip
-        drawCircle(
-            color = ink,
-            radius = 1.6f * sx,
-            center = Offset(fx, tipFy + 1f * sy),
-            alpha = idleProgress
-        )
-
-        // Golden counter tap ripple
-        if (tapRipples[i] > 0.05f) {
-            val ripR = (6f + (1f - tapRipples[i]) * 14f) * sx
-            val ripAlpha = tapRipples[i] * 0.55f * idleProgress
-            drawCircle(
-                color = Color(0xFFFFDF74).copy(alpha = ripAlpha),
-                radius = ripR,
-                center = Offset(fx, topY + 1f * sy),
-                style = Stroke(width = 1.2f)
-            )
-        }
-    }
-}
-
-/**
- * Action: "* The shopkeeper folds their arms."
- */
-internal fun DrawScope.drawActionFoldedArms(
-    w: Float,
-    h: Float,
-    progress: Float,
-    cache: ShopkeeperPathCache
-) {
-    if (progress <= 0.01f) return
-    val sx = w / 896f
-    val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
-    val furShadow = Color(0xFF6553A2)
-
-    val p = progress.coerceIn(0f, 1f)
-    val ease = sin(p * (PI.toFloat() * 0.5f))
-    val yOff = (1f - ease) * 45f * sy
-
-    // Shadow cast on chest
-    drawOval(
-        color = Color(0xFF26153E).copy(alpha = 0.35f * ease),
-        topLeft = Offset(310f * sx, (585f + yOff) * sy),
-        size = Size(276f * sx, 45f * sy)
-    )
-
-    // Left folded arm (underneath)
-    val leftFold = cache.foldedLeftPath.apply {
-        reset()
-        moveTo(280f * sx, (620f + yOff) * sy)
-        cubicTo(330f * sx, (640f + yOff) * sy, 450f * sx, (635f + yOff) * sy, 510f * sx, (605f + yOff) * sy)
-        cubicTo(522f * sx, (595f + yOff) * sy, 516f * sx, (580f + yOff) * sy, 502f * sx, (582f + yOff) * sy)
-        cubicTo(440f * sx, (605f + yOff) * sy, 340f * sx, (600f + yOff) * sy, 300f * sx, (575f + yOff) * sy)
-        close()
-    }
-    drawPath(
-        path = leftFold,
-        brush = Brush.linearGradient(
-            colors = listOf(furMid, furShadow),
-            start = Offset(280f * sx, 600f * sy),
-            end = Offset(510f * sx, 620f * sy)
-        ),
-        alpha = ease
-    )
-    drawPath(path = leftFold, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = ease)
-
-    // Right folded arm (overtop)
-    val rightFold = cache.foldedRightPath.apply {
-        reset()
-        moveTo(616f * sx, (620f + yOff) * sy)
-        cubicTo(560f * sx, (645f + yOff) * sy, 440f * sx, (645f + yOff) * sy, 380f * sx, (605f + yOff) * sy)
-        cubicTo(368f * sx, (595f + yOff) * sy, 376f * sx, (578f + yOff) * sy, 392f * sx, (580f + yOff) * sy)
-        cubicTo(455f * sx, (612f + yOff) * sy, 555f * sx, (608f + yOff) * sy, 596f * sx, (575f + yOff) * sy)
-        close()
-    }
-    drawPath(
-        path = rightFold,
-        brush = Brush.linearGradient(
-            colors = listOf(furTop, furMid),
-            start = Offset(596f * sx, 580f * sy),
-            end = Offset(380f * sx, 620f * sy)
-        ),
-        alpha = ease
-    )
-    drawPath(path = rightFold, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = ease)
-}
-
-/**
- * Action: "* The shopkeeper straightens a few things on the stand."
- */
-internal fun DrawScope.drawActionStraightenStand(
-    w: Float,
-    h: Float,
-    progress: Float,
-    timeSec: Float,
-    cache: ShopkeeperPathCache
-) {
-    if (progress <= 0.01f) return
-    val sx = w / 896f
-    val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
-
-    // Bottle position on right shop shelf
-    val bx = 745f * sx
-    val by = 540f * sy
-    val bottleW = 28f * sx
-    val bottleH = 46f * sy
-
-    // Stand shelf ledge
-    drawRoundRect(
-        color = Color(0xFF321E42),
-        topLeft = Offset(bx - 18f * sx, by + bottleH),
-        size = Size(bottleW + 36f * sx, 10f * sy),
-        cornerRadius = CornerRadius(4f * sx, 4f * sy),
-        alpha = progress
-    )
-
-    // Little cosmic star potion bottle
-    val bottleTilt = if (progress in 0.35f..0.75f) sin(timeSec * 14f) * 4f else 0f
-    val bPath = cache.bottlePath.apply {
-        reset()
-        moveTo(bx, by + bottleH)
-        lineTo(bx + bottleW, by + bottleH)
-        lineTo(bx + bottleW, by + bottleH * 0.45f)
-        cubicTo(bx + bottleW, by + bottleH * 0.2f, bx + bottleW * 0.7f, by + bottleH * 0.15f, bx + bottleW * 0.65f, by + bottleH * 0.1f)
-        lineTo(bx + bottleW * 0.65f, by)
-        lineTo(bx + bottleW * 0.35f, by)
-        lineTo(bx + bottleW * 0.35f, by + bottleH * 0.1f)
-        cubicTo(bx + bottleW * 0.3f, by + bottleH * 0.15f, bx, by + bottleH * 0.2f, bx, by + bottleH * 0.45f)
-        close()
-    }
-    drawPath(
-        path = bPath,
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF8CE4FF).copy(alpha = 0.85f), Color(0xFF5B78EE).copy(alpha = 0.85f)),
-            startY = by,
-            endY = by + bottleH
-        ),
-        alpha = progress
-    )
-    drawPath(path = bPath, color = ink, style = Stroke(width = 1.4f), alpha = progress)
-
-    // Star cork on top
-    drawCircle(
-        color = Color(0xFFFFE072),
-        radius = 4f * sx,
-        center = Offset(bx + bottleW * 0.5f, by - 3f * sy),
-        alpha = progress
-    )
-
-    // Paw extending over to straighten the bottle (progress 0.25..0.85)
-    val reach = (sin(progress * PI.toFloat()) * 1.1f).coerceIn(0f, 1f)
-    if (reach > 0.05f) {
-        val targetX = bx + bottleW * 0.5f + (sin(timeSec * 14f) * 3f * sx)
-        val targetY = by + bottleH * 0.4f
-        val startX = 640f * sx
-        val startY = 660f * sy
-
-        val armPath = cache.gestureArmPath.apply {
-            reset()
-            moveTo(startX, startY)
-            cubicTo(startX + 40f * sx, startY - 60f * sy, targetX - 40f * sx, targetY + 30f * sy, targetX, targetY)
-            cubicTo(targetX + 16f * sx, targetY - 14f * sy, targetX + 8f * sx, targetY - 26f * sy, targetX - 10f * sx, targetY - 18f * sy)
-            cubicTo(targetX - 25f * sx, targetY + 10f * sy, startX + 10f * sx, startY - 70f * sy, startX - 25f * sx, startY - 15f * sy)
-            close()
-        }
-        drawPath(
-            path = armPath,
-            brush = Brush.linearGradient(
-                colors = listOf(furTop, furMid),
-                start = Offset(startX, startY),
-                end = Offset(targetX, targetY)
-            ),
-            alpha = reach
-        )
-        drawPath(path = armPath, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = reach)
-
-        // Sparkle glint on bottle when straightened
-        if (progress > 0.6f) {
-            drawFourPointStar(
-                center = Offset(bx + bottleW * 0.85f, by + 4f * sy),
-                radius = 7f * sx,
-                color = Color.White,
-                alpha = reach,
-                path = cache.sparklePath
-            )
-        }
-    }
-}
-
-/**
  * Action: "* The shopkeeper sighs."
- * Renders an expressive, soft translucent dream sigh puff drifting from mouth.
+ * Renders a soft, translucent dream sigh puff drifting gently from his mouth.
  */
 internal fun DrawScope.drawActionSighPuff(
     w: Float,
     h: Float,
-    progress: Float,
-    cache: ShopkeeperPathCache
+    progress: Float
 ) {
-    if (progress < 0.38f) return
+    if (progress < 0.25f) return
     val sx = w / 896f
     val sy = h / 1200f
-    val norm = ((progress - 0.38f) / 0.62f).coerceIn(0f, 1f)
-    val alpha = (sin(norm * PI.toFloat()) * 0.62f).coerceIn(0f, 0.62f)
+    val norm = ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    val alpha = (sin(norm * PI.toFloat()) * 0.58f).coerceIn(0f, 0.58f)
     if (alpha <= 0.02f) return
 
     val startX = 415f * sx
-    val startY = 502f * sy
-    val driftX = -norm * 75f * sx
-    val driftY = -norm * 55f * sy
-    val scale = 0.6f + norm * 0.9f
+    val startY = 496f * sy
+    val driftX = -norm * 72f * sx
+    val driftY = -norm * 54f * sy
+    val scale = 0.62f + norm * 0.85f
 
     val cloudCol = Color(0xFFF3EDFF).copy(alpha = alpha)
-    val inkCol = Color(0xFF2E1C48).copy(alpha = alpha * 0.7f)
+    val inkCol = Color(0xFF2E1C48).copy(alpha = alpha * 0.55f)
 
     val cx = startX + driftX
     val cy = startY + driftY
 
-    // 3 connected soft puff circles forming an anime sigh puff
     drawCircle(color = cloudCol, radius = 9f * sx * scale, center = Offset(cx, cy))
     drawCircle(color = inkCol, radius = 9f * sx * scale, center = Offset(cx, cy), style = Stroke(width = 1.2f))
 
-    drawCircle(color = cloudCol, radius = 13f * sx * scale, center = Offset(cx - 10f * sx * scale, cy - 6f * sy * scale))
-    drawCircle(color = inkCol, radius = 13f * sx * scale, center = Offset(cx - 10f * sx * scale, cy - 6f * sy * scale), style = Stroke(width = 1.2f))
+    drawCircle(color = cloudCol, radius = 12.5f * sx * scale, center = Offset(cx - 10f * sx * scale, cy - 6f * sy * scale))
+    drawCircle(color = inkCol, radius = 12.5f * sx * scale, center = Offset(cx - 10f * sx * scale, cy - 6f * sy * scale), style = Stroke(width = 1.2f))
 
-    drawCircle(color = cloudCol, radius = 8f * sx * scale, center = Offset(cx + 9f * sx * scale, cy - 3f * sy * scale))
-    drawCircle(color = inkCol, radius = 8f * sx * scale, center = Offset(cx + 9f * sx * scale, cy - 3f * sy * scale), style = Stroke(width = 1.2f))
+    drawCircle(color = cloudCol, radius = 7.5f * sx * scale, center = Offset(cx + 9f * sx * scale, cy - 3f * sy * scale))
+    drawCircle(color = inkCol, radius = 7.5f * sx * scale, center = Offset(cx + 9f * sx * scale, cy - 3f * sy * scale), style = Stroke(width = 1.2f))
 
-    // Tiny trailing puff
-    drawCircle(color = cloudCol, radius = 4f * sx * scale, center = Offset(cx + 20f * sx * scale, cy + 4f * sy * scale))
+    drawCircle(color = cloudCol, radius = 4f * sx * scale, center = Offset(cx + 19f * sx * scale, cy + 4f * sy * scale))
 }
 
 /**
- * Action: "* The shopkeeper gestures toward the theme."
+ * Subtle rising stardust sparkles hovering above his real open upturned paw
+ * in img_shopkeeper_gesture.jpg (viewer's right side, palm around x=775, y=675).
  */
-internal fun DrawScope.drawActionGesturesTheme(
+internal fun DrawScope.drawGestureSparkles(
     w: Float,
     h: Float,
-    progress: Float,
     timeSec: Float,
+    intensity: Float,
     cache: ShopkeeperPathCache
 ) {
-    if (progress <= 0.01f) return
+    if (intensity <= 0.02f) return
     val sx = w / 896f
     val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
-
-    val sweep = (sin(progress * PI.toFloat()) * 1.15f).coerceIn(0f, 1f)
-    if (sweep <= 0.02f) return
-
-    val targetX = 660f * sx
-    val targetY = 520f * sy
-    val startX = 570f * sx
-    val startY = 680f * sy
-
-    val armPath = cache.gestureArmPath.apply {
-        reset()
-        moveTo(startX, startY)
-        cubicTo(startX + 30f * sx, startY - 80f * sy, targetX - 50f * sx, targetY + 40f * sy, targetX, targetY)
-        // Open upturned palm
-        cubicTo(targetX + 30f * sx, targetY - 10f * sy, targetX + 40f * sx, targetY - 30f * sy, targetX + 10f * sx, targetY - 26f * sy)
-        cubicTo(targetX - 25f * sx, targetY - 10f * sy, startX + 15f * sx, startY - 95f * sy, startX - 25f * sx, startY - 25f * sy)
-        close()
-    }
-    drawPath(
-        path = armPath,
-        brush = Brush.linearGradient(
-            colors = listOf(furTop, furMid),
-            start = Offset(startX, startY),
-            end = Offset(targetX, targetY)
-        ),
-        alpha = sweep
-    )
-    drawPath(path = armPath, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = sweep)
-
-    // Rising stardust swirls off fingertips
-    val starColor = Color(0xFFFFE072)
+    val starColor = Color(0xFFFFE58F)
+    val lavender = Color(0xFFD6B8FF)
     for (i in 0..4) {
-        val sOff = (timeSec * 1.8f + i * 0.4f) % 1f
-        val stX = targetX + 24f * sx + sOff * 55f * sx
-        val stY = targetY - 10f * sy - sOff * 40f * sy
-        val stAlpha = (sin(sOff * PI.toFloat()) * sweep * 0.85f).coerceIn(0f, 1f)
-        if (stAlpha > 0.05f) {
+        val phase = (timeSec * 0.65f + i * 0.21f) % 1f
+        val stX = (760f + sin(timeSec * 1.4f + i * 1.7f) * 26f + (i - 2) * 14f) * sx
+        val stY = (650f - phase * 95f) * sy
+        val stAlpha = (sin(phase * PI.toFloat()) * intensity * 0.78f).coerceIn(0f, 1f)
+        if (stAlpha > 0.04f) {
             drawFourPointStar(
                 center = Offset(stX, stY),
-                radius = (5f + i * 1.2f) * sx,
-                color = starColor,
+                radius = (4.8f + (i % 3) * 2.0f) * sx,
+                color = if (i % 2 == 0) starColor else lavender,
                 alpha = stAlpha,
                 path = cache.sparklePath
             )
@@ -1123,112 +714,53 @@ internal fun DrawScope.drawActionGesturesTheme(
 }
 
 /**
- * Action: "* The shopkeeper hands over the theme."
+ * Soft golden shimmer halo and rising sparkles around the real cosmic gift box
+ * held in his own galaxy paws in img_shopkeeper_present.jpg (center around x=448, y=975).
  */
-internal fun DrawScope.drawActionHandsOverTheme(
+internal fun DrawScope.drawGiftBoxGlow(
     w: Float,
     h: Float,
-    progress: Float,
+    timeSec: Float,
+    intensity: Float,
     cache: ShopkeeperPathCache
 ) {
-    if (progress <= 0.01f) return
+    if (intensity <= 0.02f) return
     val sx = w / 896f
     val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
+    val pulse = 0.85f + 0.15f * sin(timeSec * 2.2f)
+    val center = Offset(448f * sx, 975f * sy)
 
-    val counterH = h * 0.036f
-    val topY = h - counterH
-
-    val p = (sin(progress * PI.toFloat()) * 1.15f).coerceIn(0f, 1f)
-    if (p <= 0.02f) return
-
-    val boxW = 54f * sx
-    val boxH = 44f * sy
-    val boxX = (w - boxW) * 0.5f
-    val boxY = topY - boxH - (1f - p) * 35f * sy
-
-    // Glowing halo behind gift box
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFDF74).copy(alpha = 0.55f * p), Color.Transparent),
-            center = Offset(w * 0.5f, boxY + boxH * 0.5f),
-            radius = boxW * 1.2f
+            colors = listOf(Color(0xFFFFDF74).copy(alpha = 0.34f * intensity * pulse), Color.Transparent),
+            center = center,
+            radius = 155f * sx
         ),
-        radius = boxW * 1.2f,
-        center = Offset(w * 0.5f, boxY + boxH * 0.5f),
+        radius = 155f * sx,
+        center = center,
         blendMode = BlendMode.Plus
     )
 
-    // Left and right paws holding the gift box
-    val leftPaw = cache.handPath.apply {
-        reset()
-        moveTo(boxX - 16f * sx, boxY + boxH)
-        cubicTo(boxX - 22f * sx, boxY + boxH * 0.3f, boxX - 4f * sx, boxY, boxX + 6f * sx, boxY + 4f * sy)
-        lineTo(boxX + 2f * sx, boxY + boxH)
-        close()
+    for (i in 0..5) {
+        val phase = (timeSec * 0.55f + i * 0.17f) % 1f
+        val stX = (448f + (i - 2.5f) * 34f + sin(timeSec * 1.1f + i) * 10f) * sx
+        val stY = (915f - phase * 82f) * sy
+        val stAlpha = (sin(phase * PI.toFloat()) * intensity * 0.82f).coerceIn(0f, 1f)
+        if (stAlpha > 0.04f) {
+            drawFourPointStar(
+                center = Offset(stX, stY),
+                radius = (4.5f + (i % 3) * 1.9f) * sx,
+                color = if (i % 2 == 0) Color(0xFFFFF1A8) else Color(0xFFE0B8FF),
+                alpha = stAlpha,
+                path = cache.sparklePath
+            )
+        }
     }
-    drawPath(path = leftPaw, brush = Brush.verticalGradient(listOf(furTop, furMid)), alpha = p)
-    drawPath(path = leftPaw, color = ink, style = Stroke(width = inkW), alpha = p)
-
-    val rightPaw = cache.giftBoxPath.apply {
-        reset()
-        moveTo(boxX + boxW + 16f * sx, boxY + boxH)
-        cubicTo(boxX + boxW + 22f * sx, boxY + boxH * 0.3f, boxX + boxW + 4f * sx, boxY, boxX + boxW - 6f * sx, boxY + 4f * sy)
-        lineTo(boxX + boxW - 2f * sx, boxY + boxH)
-        close()
-    }
-    drawPath(path = rightPaw, brush = Brush.verticalGradient(listOf(furTop, furMid)), alpha = p)
-    drawPath(path = rightPaw, color = ink, style = Stroke(width = inkW), alpha = p)
-
-    // Glowing cosmic gift box with gold star ribbon
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF8B57F8), Color(0xFF49219A)),
-            startY = boxY,
-            endY = boxY + boxH
-        ),
-        topLeft = Offset(boxX, boxY),
-        size = Size(boxW, boxH),
-        cornerRadius = CornerRadius(8f * sx, 8f * sy),
-        alpha = p
-    )
-    drawRoundRect(
-        color = ink,
-        topLeft = Offset(boxX, boxY),
-        size = Size(boxW, boxH),
-        cornerRadius = CornerRadius(8f * sx, 8f * sy),
-        style = Stroke(width = inkW),
-        alpha = p
-    )
-
-    // Gold ribbon cross
-    drawRect(
-        color = Color(0xFFFFDF74).copy(alpha = p),
-        topLeft = Offset(boxX + boxW * 0.45f, boxY),
-        size = Size(boxW * 0.1f, boxH)
-    )
-    drawRect(
-        color = Color(0xFFFFDF74).copy(alpha = p),
-        topLeft = Offset(boxX, boxY + boxH * 0.42f),
-        size = Size(boxW, boxH * 0.16f)
-    )
-
-    // Star ribbon bow
-    drawFourPointStar(
-        center = Offset(boxX + boxW * 0.5f, boxY),
-        radius = 11f * sx,
-        color = Color(0xFFFFEE98),
-        alpha = p,
-        path = cache.sparklePath
-    )
 }
 
 /**
  * Action: "* The shopkeeper smiles."
- * Draws rosy blush and happy sparkles.
+ * Draws soft rosy cheek blush and subtle twinkling sparkles (no extra hands).
  */
 internal fun DrawScope.drawActionSmiles(
     w: Float,
@@ -1240,9 +772,8 @@ internal fun DrawScope.drawActionSmiles(
     val sx = w / 896f
     val sy = h / 1200f
     val ease = (sin(progress * PI.toFloat()) * 1.15f).coerceIn(0f, 1f)
-    val blushAlpha = ease * 0.38f
+    val blushAlpha = ease * 0.34f
 
-    // Soft rosy anime cheek blush
     drawOval(
         color = Color(0xFFFF85A8).copy(alpha = blushAlpha),
         topLeft = Offset(318f * sx, 436f * sy),
@@ -1254,64 +785,756 @@ internal fun DrawScope.drawActionSmiles(
         size = Size(42f * sx, 20f * sy)
     )
 
-    // Twinkling cheek sparkles
     drawFourPointStar(
         center = Offset(310f * sx, 430f * sy),
         radius = 6.5f * sx,
         color = Color.White,
-        alpha = ease * 0.8f,
+        alpha = ease * 0.78f,
         path = cache.sparklePath
     )
     drawFourPointStar(
         center = Offset(586f * sx, 430f * sy),
         radius = 6.5f * sx,
         color = Color.White,
-        alpha = ease * 0.8f,
+        alpha = ease * 0.78f,
         path = cache.sparklePath
     )
 }
 
 /**
- * Action: "* The shopkeeper looks at your Stardust."
+ * Smooth eyelid blink strictly fitted inside the half-lidded eye openings of
+ * img_shopkeeper_idle_bored (upperY=386f, #9181CA) and img_shopkeeper_arms_folded (upperY=383f, #8B80C4).
+ * Leaves the painted resting half-lidded eyes 100% untouched when blink <= 0.02f.
  */
-internal fun DrawScope.drawActionLooksAtStardust(
+internal fun DrawScope.drawHalfLiddedBlink(
     w: Float,
     h: Float,
-    progress: Float,
+    blink: Float,
+    upperY: Float,
+    lidTopColor: Color,
+    lidBottomColor: Color,
     cache: ShopkeeperPathCache
 ) {
-    if (progress <= 0.01f) return
+    val t = blink.coerceIn(0f, 1f)
+    if (t <= 0.02f) return
     val sx = w / 896f
     val sy = h / 1200f
-    val ink = Color(0xFF1E1035)
-    val inkW = (2.2f * sx).coerceAtLeast(1.2f)
-    val furTop = Color(0xFFB4A4EE)
-    val furMid = Color(0xFF8F7DCB)
+    val ink = Color(0xFF0E0923)
+    val bottomFade = ((t - 0.65f) / 0.35f).coerceIn(0f, 1f)
+    val closedCenterY = 413f
 
-    val p = (sin(progress * PI.toFloat()) * 1.15f).coerceIn(0f, 1f)
-    if (p <= 0.02f) return
-
-    val counterH = h * 0.036f
-    val topY = h - counterH
-
-    // Paw pointing toward the stardust coin plate
-    val targetX = w * 0.42f
-    val targetY = topY - 14f * sy
-    val startX = w * 0.28f
-    val startY = topY - 80f * sy
-
-    val armPath = cache.pointArmPath.apply {
+    // Left eye (viewer's left, x=332..410)
+    val leftSocket = cache.leftSocketClip.apply {
         reset()
-        moveTo(startX, startY)
-        cubicTo(startX + 10f * sx, startY + 30f * sy, targetX - 40f * sx, targetY - 20f * sy, targetX, targetY)
-        lineTo(targetX + 12f * sx, targetY + 6f * sy)
-        cubicTo(targetX - 20f * sx, targetY + 12f * sy, startX + 30f * sx, startY + 35f * sy, startX + 24f * sx, startY)
+        moveTo(332f * sx, (upperY + 2f) * sy)
+        cubicTo(342f * sx, (upperY - 6f) * sy, 396f * sx, (upperY - 6f) * sy, 410f * sx, (upperY + 4f) * sy)
+        cubicTo(410f * sx, 416f * sy, 397f * sx, 424f * sy, 372f * sx, 424f * sy)
+        cubicTo(348f * sx, 424f * sy, 333f * sx, 414f * sy, 332f * sx, (upperY + 2f) * sy)
+        close()
+    }
+    clipPath(leftSocket) {
+        if (bottomFade > 0.01f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(lidBottomColor, Color(0xFF8575BE)),
+                    startY = 402f * sy,
+                    endY = 425f * sy
+                ),
+                topLeft = Offset(330f * sx, 400f * sy),
+                size = Size(84f * sx, 26f * sy),
+                alpha = bottomFade
+            )
+        }
+        val p0x = 333f * sx
+        val p0y = lerpFloat(upperY + 2f, 408f, t) * sy
+        val p1x = 348f * sx
+        val p1y = lerpFloat(upperY - 2f, closedCenterY + 5f, t) * sy
+        val p2x = 392f * sx
+        val p2y = lerpFloat(upperY - 2f, closedCenterY + 5f, t) * sy
+        val p3x = 409f * sx
+        val p3y = lerpFloat(upperY + 4f, 410f, t) * sy
+
+        val lid = cache.lidPath.apply {
+            reset()
+            moveTo(330f * sx, (upperY - 6f) * sy)
+            lineTo(412f * sx, (upperY - 6f) * sy)
+            lineTo(p3x, p3y)
+            cubicTo(p2x, p2y, p1x, p1y, p0x, p0y)
+            close()
+        }
+        drawPath(
+            path = lid,
+            brush = Brush.verticalGradient(
+                colors = listOf(lidTopColor, lidBottomColor),
+                startY = (upperY - 6f) * sy,
+                endY = maxOf(p1y, p0y) + 2f * sy
+            )
+        )
+        val lash = cache.lashPath.apply {
+            reset()
+            moveTo(p0x, p0y)
+            cubicTo(p1x, p1y, p2x, p2y, p3x, p3y)
+        }
+        drawPath(
+            path = lash,
+            color = ink,
+            style = Stroke(
+                width = (lerpFloat(5.2f, 4.4f, t) * sx).coerceAtLeast(1.7f),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+
+    // Right eye (exact mirror across x = 448)
+    val rightSocket = cache.rightSocketClip.apply {
+        reset()
+        moveTo(486f * sx, (upperY + 4f) * sy)
+        cubicTo(500f * sx, (upperY - 6f) * sy, 554f * sx, (upperY - 6f) * sy, 564f * sx, (upperY + 2f) * sy)
+        cubicTo(563f * sx, 414f * sy, 548f * sx, 424f * sy, 524f * sx, 424f * sy)
+        cubicTo(499f * sx, 424f * sy, 486f * sx, 416f * sy, 486f * sx, (upperY + 4f) * sy)
+        close()
+    }
+    clipPath(rightSocket) {
+        if (bottomFade > 0.01f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(lidBottomColor, Color(0xFF8575BE)),
+                    startY = 402f * sy,
+                    endY = 425f * sy
+                ),
+                topLeft = Offset(484f * sx, 400f * sy),
+                size = Size(84f * sx, 26f * sy),
+                alpha = bottomFade
+            )
+        }
+        val p0x = 487f * sx
+        val p0y = lerpFloat(upperY + 4f, 410f, t) * sy
+        val p1x = 504f * sx
+        val p1y = lerpFloat(upperY - 2f, closedCenterY + 5f, t) * sy
+        val p2x = 548f * sx
+        val p2y = lerpFloat(upperY - 2f, closedCenterY + 5f, t) * sy
+        val p3x = 563f * sx
+        val p3y = lerpFloat(upperY + 2f, 408f, t) * sy
+
+        val lid = cache.lidPath.apply {
+            reset()
+            moveTo(484f * sx, (upperY - 6f) * sy)
+            lineTo(566f * sx, (upperY - 6f) * sy)
+            lineTo(p3x, p3y)
+            cubicTo(p2x, p2y, p1x, p1y, p0x, p0y)
+            close()
+        }
+        drawPath(
+            path = lid,
+            brush = Brush.verticalGradient(
+                colors = listOf(lidTopColor, lidBottomColor),
+                startY = (upperY - 6f) * sy,
+                endY = maxOf(p1y, p0y) + 2f * sy
+            )
+        )
+        val lash = cache.lashPath.apply {
+            reset()
+            moveTo(p0x, p0y)
+            cubicTo(p1x, p1y, p2x, p2y, p3x, p3y)
+        }
+        drawPath(
+            path = lash,
+            color = ink,
+            style = Stroke(
+                width = (lerpFloat(5.2f, 4.4f, t) * sx).coerceAtLeast(1.7f),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+}
+
+/**
+ * Smooth eyelid blink fitted strictly inside the narrow exasperated eye slits of img_shopkeeper_sigh.
+ * (Left eye sclera y=397..409, upper lash y=395; right eye exact mirror across x=448.)
+ */
+internal fun DrawScope.drawSighBlink(
+    w: Float,
+    h: Float,
+    blink: Float,
+    cache: ShopkeeperPathCache
+) {
+    val t = blink.coerceIn(0f, 1f)
+    if (t <= 0.02f) return
+    val sx = w / 896f
+    val sy = h / 1200f
+    val ink = Color(0xFF0E0923)
+    val lidTop = Color(0xFF9384CD)
+    val lidBot = Color(0xFF7D72BC)
+    val bottomFade = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
+
+    // Left narrow slit
+    val leftSocket = cache.leftSocketClip.apply {
+        reset()
+        moveTo(334f * sx, 393f * sy)
+        cubicTo(354f * sx, 390f * sy, 390f * sx, 391f * sy, 409f * sx, 397f * sy)
+        cubicTo(409f * sx, 408f * sy, 394f * sx, 412f * sy, 370f * sx, 412f * sy)
+        cubicTo(348f * sx, 412f * sy, 335f * sx, 405f * sy, 334f * sx, 393f * sy)
+        close()
+    }
+    clipPath(leftSocket) {
+        if (bottomFade > 0.01f) {
+            drawRect(
+                color = lidBot,
+                topLeft = Offset(332f * sx, 400f * sy),
+                size = Size(80f * sx, 14f * sy),
+                alpha = bottomFade
+            )
+        }
+        val p0x = 335f * sx
+        val p0y = lerpFloat(395f, 404f, t) * sy
+        val p1x = 354f * sx
+        val p1y = lerpFloat(393f, 409f, t) * sy
+        val p2x = 390f * sx
+        val p2y = lerpFloat(394f, 411f, t) * sy
+        val p3x = 408f * sx
+        val p3y = lerpFloat(399f, 406f, t) * sy
+
+        val lid = cache.lidPath.apply {
+            reset()
+            moveTo(332f * sx, 389f * sy)
+            lineTo(411f * sx, 392f * sy)
+            lineTo(p3x, p3y)
+            cubicTo(p2x, p2y, p1x, p1y, p0x, p0y)
+            close()
+        }
+        drawPath(
+            path = lid,
+            brush = Brush.verticalGradient(
+                colors = listOf(lidTop, lidBot),
+                startY = 390f * sy,
+                endY = maxOf(p1y, p2y) + 2f * sy
+            )
+        )
+        val lash = cache.lashPath.apply {
+            reset()
+            moveTo(p0x, p0y)
+            cubicTo(p1x, p1y, p2x, p2y, p3x, p3y)
+        }
+        drawPath(
+            path = lash,
+            color = ink,
+            style = Stroke(width = (4.6f * sx).coerceAtLeast(1.6f), cap = StrokeCap.Round)
+        )
+    }
+
+    // Right narrow slit (mirror across x = 448)
+    val rightSocket = cache.rightSocketClip.apply {
+        reset()
+        moveTo(487f * sx, 397f * sy)
+        cubicTo(506f * sx, 391f * sy, 542f * sx, 390f * sy, 562f * sx, 393f * sy)
+        cubicTo(561f * sx, 405f * sy, 548f * sx, 412f * sy, 526f * sx, 412f * sy)
+        cubicTo(502f * sx, 412f * sy, 487f * sx, 408f * sy, 487f * sx, 397f * sy)
+        close()
+    }
+    clipPath(rightSocket) {
+        if (bottomFade > 0.01f) {
+            drawRect(
+                color = lidBot,
+                topLeft = Offset(484f * sx, 400f * sy),
+                size = Size(80f * sx, 14f * sy),
+                alpha = bottomFade
+            )
+        }
+        val p0x = 488f * sx
+        val p0y = lerpFloat(399f, 406f, t) * sy
+        val p1x = 506f * sx
+        val p1y = lerpFloat(394f, 411f, t) * sy
+        val p2x = 542f * sx
+        val p2y = lerpFloat(393f, 409f, t) * sy
+        val p3x = 561f * sx
+        val p3y = lerpFloat(395f, 404f, t) * sy
+
+        val lid = cache.lidPath.apply {
+            reset()
+            moveTo(485f * sx, 392f * sy)
+            lineTo(564f * sx, 389f * sy)
+            lineTo(p3x, p3y)
+            cubicTo(p2x, p2y, p1x, p1y, p0x, p0y)
+            close()
+        }
+        drawPath(
+            path = lid,
+            brush = Brush.verticalGradient(
+                colors = listOf(lidTop, lidBot),
+                startY = 390f * sy,
+                endY = maxOf(p1y, p2y) + 2f * sy
+            )
+        )
+        val lash = cache.lashPath.apply {
+            reset()
+            moveTo(p0x, p0y)
+            cubicTo(p1x, p1y, p2x, p2y, p3x, p3y)
+        }
+        drawPath(
+            path = lash,
+            color = ink,
+            style = Stroke(width = (4.6f * sx).coerceAtLeast(1.6f), cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * Voice-synced talking mouth strictly below the nose/philtrum for the flat/slight-frown poses
+ * (IDLE_BORED: mouthY=508f, chin=#9E7CD2; ARMS_FOLDED: mouthY=506f, chin=#9B7ED0).
+ */
+internal fun DrawScope.drawFlatTalkingMouth(
+    w: Float,
+    h: Float,
+    open: Float,
+    mouthCenterY: Float,
+    chinColor: Color,
+    cache: ShopkeeperPathCache
+) {
+    val clamped = open.coerceIn(0f, 1f)
+    if (clamped <= 0.04f) return
+    val sx = w / 896f
+    val sy = h / 1200f
+    val ink = Color(0xFF0E0923)
+    val inkWidth = (3.8f * sx).coerceAtLeast(1.4f)
+    val centerX = 448f * sx
+    val topY = mouthCenterY * sy
+    val cornerY = (mouthCenterY + 6.5f) * sy
+    val jawDropPx = (clamped * 26f) * sy
+    val lowerY = cornerY + jawDropPx
+
+    // Smooth chin fur patch strictly below the philtrum (y >= mouthCenterY - 2)
+    val maskTop = (mouthCenterY - 2.5f) * sy
+    val maskBot = lowerY + 12f * sy
+    val maskPath = cache.maskPath.apply {
+        reset()
+        moveTo(405f * sx, maskTop + 4f * sy)
+        quadraticTo(centerX, maskTop - 1f * sy, 491f * sx, maskTop + 4f * sy)
+        cubicTo(492f * sx, maskBot, 474f * sx, maskBot + 3f * sy, centerX, maskBot + 3f * sy)
+        cubicTo(422f * sx, maskBot + 3f * sy, 404f * sx, maskBot, 405f * sx, maskTop + 4f * sy)
         close()
     }
     drawPath(
-        path = armPath,
-        brush = Brush.verticalGradient(listOf(furTop, furMid)),
-        alpha = p
+        path = maskPath,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF9474C6), chinColor, Color(0xFF9376C8)),
+            startY = maskTop,
+            endY = maskBot
+        )
     )
-    drawPath(path = armPath, color = ink, style = Stroke(width = inkW, cap = StrokeCap.Round), alpha = p)
+
+    val leftX = (413f + (1f - clamped) * 3f) * sx
+    val rightX = (483f - (1f - clamped) * 3f) * sx
+
+    val cavity = cache.cavity.apply {
+        reset()
+        moveTo(leftX, cornerY)
+        quadraticTo(centerX, topY - 1.5f * sy, rightX, cornerY)
+        cubicTo(
+            rightX - 6f * sx, lowerY + 1f * sy,
+            centerX + 20f * sx, lowerY + 4f * sy,
+            centerX, lowerY + 4f * sy
+        )
+        cubicTo(
+            centerX - 20f * sx, lowerY + 4f * sy,
+            leftX + 6f * sx, lowerY + 1f * sy,
+            leftX, cornerY
+        )
+        close()
+    }
+    drawPath(
+        path = cavity,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF200A28), Color(0xFF3E163B)),
+            startY = topY,
+            endY = lowerY + 4f * sy
+        )
+    )
+
+    clipPath(cavity) {
+        if (clamped > 0.22f) {
+            val tongueTop = lowerY - (clamped * 11f) * sy + 3f * sy
+            val tonguePath = cache.tonguePath.apply {
+                reset()
+                moveTo(424f * sx, lowerY + 10f * sy)
+                quadraticTo(centerX, tongueTop, 472f * sx, lowerY + 10f * sy)
+                close()
+            }
+            drawPath(path = tonguePath, color = Color(0xFFD96488))
+            val tongueHi = cache.tongueHighlight.apply {
+                reset()
+                moveTo(432f * sx, lowerY + 7f * sy)
+                quadraticTo(centerX, tongueTop + 3f * sy, 464f * sx, lowerY + 7f * sy)
+            }
+            drawPath(
+                path = tongueHi,
+                color = Color(0xFFEE8EAA).copy(alpha = 0.50f),
+                style = Stroke(width = (2.4f * sx).coerceAtLeast(0.9f), cap = StrokeCap.Round)
+            )
+        }
+    }
+
+    // Upper slight-frown lip line matching his painted expression
+    val upperLip = cache.upperLip.apply {
+        reset()
+        moveTo(leftX, cornerY)
+        quadraticTo(centerX, topY - 1.5f * sy, rightX, cornerY)
+    }
+    drawPath(
+        path = upperLip,
+        color = ink,
+        style = Stroke(width = inkWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+
+    val lowerLip = cache.lowerLip.apply {
+        reset()
+        moveTo(leftX + 1.5f * sx, cornerY + 1.5f * sy)
+        cubicTo(
+            leftX + 8f * sx, lowerY + 1f * sy,
+            centerX - 20f * sx, lowerY + 4f * sy,
+            centerX, lowerY + 4f * sy
+        )
+        cubicTo(
+            centerX + 20f * sx, lowerY + 4f * sy,
+            rightX - 8f * sx, lowerY + 1f * sy,
+            rightX - 1.5f * sx, cornerY + 1.5f * sy
+        )
+    }
+    drawPath(
+        path = lowerLip,
+        color = ink,
+        style = Stroke(width = (inkWidth * 0.85f).coerceAtLeast(1.2f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+
+    val chinShadow = cache.chinShadow.apply {
+        reset()
+        moveTo(434f * sx, lowerY + 9.5f * sy)
+        quadraticTo(centerX, lowerY + 12f * sy, 462f * sx, lowerY + 9.5f * sy)
+    }
+    drawPath(
+        path = chinShadow,
+        color = Color(0xFF7254AD).copy(alpha = 0.65f),
+        style = Stroke(width = (1.8f * sx).coerceAtLeast(0.9f), cap = StrokeCap.Round)
+    )
 }
+
+/**
+ * Voice-synced talking mouth preserving the exasperated open frown and tiny corner fangs
+ * of img_shopkeeper_sigh (upper arch peak (448,500), corners (406,520) & (490,520)).
+ */
+internal fun DrawScope.drawSighTalkingMouth(
+    w: Float,
+    h: Float,
+    open: Float,
+    cache: ShopkeeperPathCache
+) {
+    val clamped = open.coerceIn(0f, 1f)
+    if (clamped <= 0.04f) return
+    val sx = w / 896f
+    val sy = h / 1200f
+    val ink = Color(0xFF0E0923)
+    val inkWidth = (3.8f * sx).coerceAtLeast(1.4f)
+    val centerX = 448f * sx
+    val topArchY = 500f * sy
+    val leftX = 406f * sx
+    val rightX = 490f * sx
+    val cornerY = 521f * sy
+    val lowerCenterY = (522f + clamped * 21f) * sy
+
+    // Smooth chin fur patch strictly below y=497
+    val maskTop = 497f * sy
+    val maskBot = lowerCenterY + 12f * sy
+    val maskPath = cache.maskPath.apply {
+        reset()
+        moveTo(398f * sx, cornerY + 2f * sy)
+        cubicTo(410f * sx, maskTop, 486f * sx, maskTop, 498f * sx, cornerY + 2f * sy)
+        cubicTo(496f * sx, maskBot, 478f * sx, maskBot + 3f * sy, centerX, maskBot + 3f * sy)
+        cubicTo(418f * sx, maskBot + 3f * sy, 400f * sx, maskBot, 398f * sx, cornerY + 2f * sy)
+        close()
+    }
+    drawPath(
+        path = maskPath,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF9979CA), Color(0xFF9F80D0), Color(0xFF9477CB)),
+            startY = maskTop,
+            endY = maskBot
+        )
+    )
+
+    val cavity = cache.cavity.apply {
+        reset()
+        moveTo(leftX, cornerY)
+        cubicTo(418f * sx, 502f * sy, 478f * sx, 502f * sy, rightX, cornerY)
+        cubicTo(
+            rightX - 10f * sx, lowerCenterY + 1f * sy,
+            centerX + 22f * sx, lowerCenterY + 3f * sy,
+            centerX, lowerCenterY + 3f * sy
+        )
+        cubicTo(
+            centerX - 22f * sx, lowerCenterY + 3f * sy,
+            leftX + 10f * sx, lowerCenterY + 1f * sy,
+            leftX, cornerY
+        )
+        close()
+    }
+    drawPath(
+        path = cavity,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF200A28), Color(0xFF3E163B)),
+            startY = topArchY,
+            endY = lowerCenterY + 3f * sy
+        )
+    )
+
+    clipPath(cavity) {
+        if (clamped > 0.20f) {
+            val tongueTop = lowerCenterY - (clamped * 11f) * sy + 2f * sy
+            val tonguePath = cache.tonguePath.apply {
+                reset()
+                moveTo(422f * sx, lowerCenterY + 9f * sy)
+                quadraticTo(centerX, tongueTop, 474f * sx, lowerCenterY + 9f * sy)
+                close()
+            }
+            drawPath(path = tonguePath, color = Color(0xFFD96488))
+        }
+
+        // Preserve signature tiny lower fangs on the frown corners
+        val fangBaseY = lowerCenterY + 1f * sy
+        val leftFang = cache.leftFang.apply {
+            reset()
+            moveTo(416f * sx, fangBaseY)
+            lineTo(421f * sx, fangBaseY - 7.5f * sy)
+            lineTo(426f * sx, fangBaseY)
+            close()
+        }
+        drawPath(leftFang, Color(0xFFF7F4FF))
+        drawPath(leftFang, ink, style = Stroke(width = (1.2f * sx).coerceAtLeast(0.7f)))
+
+        val rightFang = cache.rightFang.apply {
+            reset()
+            moveTo(470f * sx, fangBaseY)
+            lineTo(475f * sx, fangBaseY - 7.5f * sy)
+            lineTo(480f * sx, fangBaseY)
+            close()
+        }
+        drawPath(rightFang, Color(0xFFF7F4FF))
+        drawPath(rightFang, ink, style = Stroke(width = (1.2f * sx).coerceAtLeast(0.7f)))
+    }
+
+    val upperLip = cache.upperLip.apply {
+        reset()
+        moveTo(leftX, cornerY)
+        cubicTo(418f * sx, 502f * sy, 478f * sx, 502f * sy, rightX, cornerY)
+    }
+    drawPath(
+        path = upperLip,
+        color = ink,
+        style = Stroke(width = inkWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+
+    val lowerLip = cache.lowerLip.apply {
+        reset()
+        moveTo(leftX, cornerY)
+        cubicTo(
+            leftX + 10f * sx, lowerCenterY + 1f * sy,
+            centerX - 22f * sx, lowerCenterY + 3f * sy,
+            centerX, lowerCenterY + 3f * sy
+        )
+        cubicTo(
+            centerX + 22f * sx, lowerCenterY + 3f * sy,
+            rightX - 10f * sx, lowerCenterY + 1f * sy,
+            rightX, cornerY
+        )
+    }
+    drawPath(
+        path = lowerLip,
+        color = ink,
+        style = Stroke(width = (inkWidth * 0.85f).coerceAtLeast(1.2f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+/**
+ * Clean vector-clipped gaze tracking strictly inside the half-lidded eye openings
+ * of IDLE_BORED (upperY=386) and ARMS_FOLDED (upperY=383).
+ */
+internal fun DrawScope.drawHalfLiddedEyeGaze(
+    w: Float,
+    h: Float,
+    upperY: Float,
+    gazeX: Float,
+    gazeY: Float,
+    cache: ShopkeeperPathCache
+) {
+    val sx = w / 896f
+    val sy = h / 1200f
+    val dx = (gazeX.coerceIn(-1f, 1f) * 5.2f) * sx
+    val dy = (gazeY.coerceIn(-1f, 1f) * 2.2f) * sy
+    val ink = Color(0xFF0E0923)
+    val irisCenterY = (upperY + 17.5f) * sy + dy
+
+    // Left half-lidded eye
+    val leftClip = cache.leftEyeClip.apply {
+        reset()
+        moveTo(334f * sx, (upperY + 4f) * sy)
+        cubicTo(354f * sx, (upperY - 1f) * sy, 388f * sx, (upperY - 1f) * sy, 408f * sx, (upperY + 6f) * sy)
+        cubicTo(409f * sx, 415f * sy, 396f * sx, 421f * sy, 372f * sx, 421f * sy)
+        cubicTo(349f * sx, 421f * sy, 336f * sx, 413f * sy, 334f * sx, (upperY + 4f) * sy)
+        close()
+    }
+    clipPath(leftClip) {
+        drawRect(
+            color = Color.White,
+            topLeft = Offset(332f * sx, (upperY - 2f) * sy),
+            size = Size(80f * sx, 46f * sy)
+        )
+        drawNormalIris(
+            cx = 374f * sx + dx,
+            cy = irisCenterY,
+            rx = 18.0f * sx,
+            ry = 19.0f * sy,
+            sx = sx,
+            cache = cache
+        )
+    }
+    // Crisp flat upper lid line framing the half-lidded expression
+    val leftLash = cache.lashPath.apply {
+        reset()
+        moveTo(333f * sx, (upperY + 4f) * sy)
+        cubicTo(354f * sx, (upperY - 1f) * sy, 388f * sx, (upperY - 1f) * sy, 409f * sx, (upperY + 6f) * sy)
+    }
+    drawPath(leftLash, ink, style = Stroke(width = (5.0f * sx).coerceAtLeast(1.8f), cap = StrokeCap.Round))
+
+    // Right half-lidded eye (mirror across x = 448)
+    val rightClip = cache.rightEyeClip.apply {
+        reset()
+        moveTo(488f * sx, (upperY + 6f) * sy)
+        cubicTo(508f * sx, (upperY - 1f) * sy, 542f * sx, (upperY - 1f) * sy, 562f * sx, (upperY + 4f) * sy)
+        cubicTo(560f * sx, 413f * sy, 547f * sx, 421f * sy, 524f * sx, 421f * sy)
+        cubicTo(500f * sx, 421f * sy, 487f * sx, 415f * sy, 488f * sx, (upperY + 6f) * sy)
+        close()
+    }
+    clipPath(rightClip) {
+        drawRect(
+            color = Color.White,
+            topLeft = Offset(484f * sx, (upperY - 2f) * sy),
+            size = Size(80f * sx, 46f * sy)
+        )
+        drawNormalIris(
+            cx = 522f * sx + dx,
+            cy = irisCenterY,
+            rx = 18.0f * sx,
+            ry = 19.0f * sy,
+            sx = sx,
+            cache = cache
+        )
+    }
+    val rightLash = cache.lashPath.apply {
+        reset()
+        moveTo(487f * sx, (upperY + 6f) * sy)
+        cubicTo(508f * sx, (upperY - 1f) * sy, 542f * sx, (upperY - 1f) * sy, 563f * sx, (upperY + 4f) * sy)
+    }
+    drawPath(rightLash, ink, style = Stroke(width = (5.0f * sx).coerceAtLeast(1.8f), cap = StrokeCap.Round))
+}
+
+/**
+ * Subtle iris drift strictly inside the narrow exasperated eye slits of img_shopkeeper_sigh.
+ */
+internal fun DrawScope.drawSighEyeGaze(
+    w: Float,
+    h: Float,
+    gazeX: Float,
+    gazeY: Float,
+    cache: ShopkeeperPathCache
+) {
+    val sx = w / 896f
+    val sy = h / 1200f
+    val dx = (gazeX.coerceIn(-1f, 1f) * 4.5f) * sx
+    val dy = (gazeY.coerceIn(-1f, 1f) * 1.4f) * sy
+    val ink = Color(0xFF0E0923)
+
+    val leftClip = cache.leftEyeClip.apply {
+        reset()
+        moveTo(336f * sx, 395f * sy)
+        cubicTo(354f * sx, 393f * sy, 390f * sx, 394f * sy, 407f * sx, 399f * sy)
+        cubicTo(407f * sx, 407f * sy, 392f * sx, 410f * sy, 370f * sx, 410f * sy)
+        cubicTo(348f * sx, 410f * sy, 336f * sx, 404f * sy, 336f * sx, 395f * sy)
+        close()
+    }
+    clipPath(leftClip) {
+        drawRect(Color.White, Offset(334f * sx, 392f * sy), Size(76f * sx, 20f * sy))
+        drawNormalIris(374f * sx + dx, 402f * sy + dy, 15.5f * sx, 13.5f * sy, sx, cache)
+    }
+    val leftLash = cache.lashPath.apply {
+        reset()
+        moveTo(335f * sx, 395f * sy)
+        cubicTo(354f * sx, 393f * sy, 390f * sx, 394f * sy, 408f * sx, 399f * sy)
+    }
+    drawPath(leftLash, ink, style = Stroke(width = (4.6f * sx).coerceAtLeast(1.6f), cap = StrokeCap.Round))
+
+    val rightClip = cache.rightEyeClip.apply {
+        reset()
+        moveTo(489f * sx, 399f * sy)
+        cubicTo(506f * sx, 394f * sy, 542f * sx, 393f * sy, 560f * sx, 395f * sy)
+        cubicTo(560f * sx, 404f * sy, 548f * sx, 410f * sy, 526f * sx, 410f * sy)
+        cubicTo(504f * sx, 410f * sy, 489f * sx, 407f * sy, 489f * sx, 399f * sy)
+        close()
+    }
+    clipPath(rightClip) {
+        drawRect(Color.White, Offset(486f * sx, 392f * sy), Size(76f * sx, 20f * sy))
+        drawNormalIris(522f * sx + dx, 402f * sy + dy, 15.5f * sx, 13.5f * sy, sx, cache)
+    }
+    val rightLash = cache.lashPath.apply {
+        reset()
+        moveTo(488f * sx, 399f * sy)
+        cubicTo(506f * sx, 394f * sy, 542f * sx, 393f * sy, 561f * sx, 395f * sy)
+    }
+    drawPath(rightLash, ink, style = Stroke(width = (4.6f * sx).coerceAtLeast(1.6f), cap = StrokeCap.Round))
+}
+
+/**
+ * Animated expressive eyebrows tailored for IDLE_BORED, ARMS_FOLDED, and SIGH poses.
+ */
+internal fun DrawScope.drawPoseBrows(
+    w: Float,
+    h: Float,
+    baseOffsetY: Float,
+    annoyedAmount: Float,
+    speakPulse: Float,
+    isSigh: Boolean,
+    cache: ShopkeeperPathCache
+) {
+    val sx = w / 896f
+    val sy = h / 1200f
+    val ink = Color(0xFF0E0923)
+    val browW = (4.2f * sx).coerceAtLeast(1.7f)
+    val lift = -speakPulse * 3.5f * sy
+    val innerDip = if (isSigh) (3f + annoyedAmount * 5f) * sy else (annoyedAmount * 7f) * sy
+    val outerLift = if (isSigh) -3f * sy else (annoyedAmount * -3f) * sy
+
+    val leftBrow = cache.eyebrowPath.apply {
+        reset()
+        moveTo(334f * sx, (356f + baseOffsetY) * sy + lift + outerLift)
+        quadraticTo(
+            372f * sx,
+            (350f + baseOffsetY) * sy + lift + innerDip * 0.4f,
+            408f * sx,
+            (360f + baseOffsetY) * sy + lift + innerDip
+        )
+    }
+    drawPath(leftBrow, ink, style = Stroke(width = browW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+    val rightBrow = cache.eyebrowPath.apply {
+        reset()
+        moveTo(562f * sx, (356f + baseOffsetY) * sy + lift + outerLift)
+        quadraticTo(
+            524f * sx,
+            (350f + baseOffsetY) * sy + lift + innerDip * 0.4f,
+            488f * sx,
+            (360f + baseOffsetY) * sy + lift + innerDip
+        )
+    }
+    drawPath(rightBrow, ink, style = Stroke(width = browW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+

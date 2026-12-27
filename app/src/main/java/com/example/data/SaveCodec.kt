@@ -1,7 +1,12 @@
 package com.example.data
 
 import android.util.Base64
+import com.example.model.BlockSfxPackOption
+import com.example.model.BlockSkinOption
+import com.example.model.ClearFxOption
+import com.example.model.GameMode
 import com.example.model.GameplayMusicTrack
+import com.example.model.GhostStyleOption
 import com.example.model.HighScoreEntry
 import com.example.model.SaveData
 import com.example.model.StarfallThemeOption
@@ -36,6 +41,26 @@ object SaveCodec {
 
     private fun caesarDecode(text: String, shift: Int = SAVE_SHIFT): String =
         caesarEncode(text, 26 - (shift % 26))
+
+    private fun parseOwnedList(
+        data: JSONObject,
+        key: String,
+        validIds: Set<String>,
+        starterId: String
+    ): List<String> = buildList {
+        val arr = data.optJSONArray(key)
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i)
+                if (item in validIds && item !in this) {
+                    add(item)
+                }
+            }
+        }
+        if (starterId !in this) {
+            add(0, starterId)
+        }
+    }
 
     fun encodeSave(save: SaveData): String {
         val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
@@ -125,11 +150,38 @@ object SaveCodec {
             }
         }
 
+        val ownedBlockSkins = parseOwnedList(data, "ownedBlockSkins", BlockSkinOption.validIds, BlockSkinOption.Classic.id)
+        val ownedMusicTracks = parseOwnedList(data, "ownedMusicTracks", GameplayMusicTrack.validIds, GameplayMusicTrack.Classic.id)
+            .filter { it != GameplayMusicTrack.Auto.id }
+        val ownedBlockSfxPacks = parseOwnedList(data, "ownedBlockSfxPacks", BlockSfxPackOption.validIds, BlockSfxPackOption.Classic.id)
+        val ownedClearFx = parseOwnedList(data, "ownedClearFx", ClearFxOption.validIds, ClearFxOption.Classic.id)
+        val ownedGhostStyles = parseOwnedList(data, "ownedGhostStyles", GhostStyleOption.validIds, GhostStyleOption.Classic.id)
+
+        val blockSkin = data.optString("blockSkin", current.blockSkin)
+            .takeIf { it in ownedBlockSkins } ?: BlockSkinOption.Classic.id
+        val blockSfxPack = data.optString("blockSfxPack", current.blockSfxPack)
+            .takeIf { it in ownedBlockSfxPacks } ?: BlockSfxPackOption.Classic.id
+        val clearFx = data.optString("clearFx", current.clearFx)
+            .takeIf { it in ownedClearFx } ?: ClearFxOption.Classic.id
+        val ghostStyle = data.optString("ghostStyle", current.ghostStyle)
+            .takeIf { it in ownedGhostStyles } ?: GhostStyleOption.Classic.id
+        val musicTrackRaw = data.optString("musicTrack", current.musicTrack)
+            .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id
+        val musicTrack = if (musicTrackRaw == GameplayMusicTrack.Auto.id || musicTrackRaw in ownedMusicTracks) {
+            musicTrackRaw
+        } else {
+            GameplayMusicTrack.Auto.id
+        }
+
         current.copy(
             highScore = data.optInt("highScore", current.highScore).coerceAtLeast(0),
             totalLines = data.optInt("totalLines", current.totalLines).coerceAtLeast(0),
             bestCombo = data.optInt("bestCombo", current.bestCombo).coerceAtLeast(0),
             stardust = data.optInt("stardust", current.stardust).coerceAtLeast(0),
+            quantumDust = data.optInt("quantumDust", current.quantumDust).coerceAtLeast(0),
+            gameMode = data.optString("gameMode", current.gameMode).takeIf { it in GameMode.validIds } ?: GameMode.CASUAL.id,
+            evilShopClicks = data.optInt("evilShopClicks", current.evilShopClicks).coerceAtLeast(0),
+            evilShopUnlocked = data.optBoolean("evilShopUnlocked", current.evilShopUnlocked),
             theme = theme,
             ownedThemes = ownedThemes,
             music = data.optBoolean("music", current.music),
@@ -137,11 +189,19 @@ object SaveCodec {
             muted = data.optBoolean("muted", current.muted),
             musicVolume = data.optInt("musicVolume", current.musicVolume).coerceIn(0, 100),
             sfxVolume = data.optInt("sfxVolume", current.sfxVolume).coerceIn(0, 100),
-            musicTrack = data.optString("musicTrack", current.musicTrack)
-                .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id,
+            musicTrack = musicTrack,
             threeD = data.optBoolean("threeD", current.threeD),
             photoSensitivity = data.optBoolean("photoSensitivity", current.photoSensitivity),
             shopkeeperClicks = data.optInt("shopkeeperClicks", current.shopkeeperClicks).coerceAtLeast(0),
+            blockSkin = blockSkin,
+            ownedBlockSkins = ownedBlockSkins,
+            ownedMusicTracks = ownedMusicTracks,
+            blockSfxPack = blockSfxPack,
+            ownedBlockSfxPacks = ownedBlockSfxPacks,
+            clearFx = clearFx,
+            ownedClearFx = ownedClearFx,
+            ghostStyle = ghostStyle,
+            ownedGhostStyles = ownedGhostStyles,
             highscores = highscores,
             achievements = achievements
         )
@@ -152,6 +212,10 @@ object SaveCodec {
         put("totalLines", save.totalLines)
         put("bestCombo", save.bestCombo)
         put("stardust", save.stardust)
+        put("quantumDust", save.quantumDust)
+        put("gameMode", save.gameMode)
+        put("evilShopClicks", save.evilShopClicks)
+        put("evilShopUnlocked", save.evilShopUnlocked)
         put("theme", save.theme)
         put("ownedThemes", JSONArray(save.ownedThemes))
         put("music", save.music)
@@ -163,6 +227,15 @@ object SaveCodec {
         put("threeD", save.threeD)
         put("photoSensitivity", save.photoSensitivity)
         put("shopkeeperClicks", save.shopkeeperClicks)
+        put("blockSkin", save.blockSkin)
+        put("ownedBlockSkins", JSONArray(save.ownedBlockSkins))
+        put("ownedMusicTracks", JSONArray(save.ownedMusicTracks))
+        put("blockSfxPack", save.blockSfxPack)
+        put("ownedBlockSfxPacks", JSONArray(save.ownedBlockSfxPacks))
+        put("clearFx", save.clearFx)
+        put("ownedClearFx", JSONArray(save.ownedClearFx))
+        put("ghostStyle", save.ghostStyle)
+        put("ownedGhostStyles", JSONArray(save.ownedGhostStyles))
         put("highscores", JSONArray().apply {
             save.highscores.forEach { entry ->
                 put(JSONObject().apply {
@@ -211,13 +284,32 @@ object SaveCodec {
                     }
                 }
             }
+            val ownedBlockSkins = parseOwnedList(data, "ownedBlockSkins", BlockSkinOption.validIds, BlockSkinOption.Classic.id)
+            val ownedMusicTracks = parseOwnedList(data, "ownedMusicTracks", GameplayMusicTrack.validIds, GameplayMusicTrack.Classic.id)
+                .filter { it != GameplayMusicTrack.Auto.id }
+            val ownedBlockSfxPacks = parseOwnedList(data, "ownedBlockSfxPacks", BlockSfxPackOption.validIds, BlockSfxPackOption.Classic.id)
+            val ownedClearFx = parseOwnedList(data, "ownedClearFx", ClearFxOption.validIds, ClearFxOption.Classic.id)
+            val ownedGhostStyles = parseOwnedList(data, "ownedGhostStyles", GhostStyleOption.validIds, GhostStyleOption.Classic.id)
+
             val theme = data.optString("theme", StarfallThemeOption.Classic.id)
                 .takeIf { it in StarfallThemeOption.validIds } ?: StarfallThemeOption.Classic.id
+            val rawTrack = data.optString("musicTrack", GameplayMusicTrack.Auto.id)
+                .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id
+            val musicTrack = if (rawTrack == GameplayMusicTrack.Auto.id || rawTrack in ownedMusicTracks) {
+                rawTrack
+            } else {
+                GameplayMusicTrack.Auto.id
+            }
+
             SaveData(
                 highScore = data.optInt("highScore", 0),
                 totalLines = data.optInt("totalLines", 0),
                 bestCombo = data.optInt("bestCombo", 0),
-                stardust = data.optInt("stardust", 0),
+                stardust = data.optInt("stardust", 0).coerceAtLeast(0),
+                quantumDust = data.optInt("quantumDust", 0).coerceAtLeast(0),
+                gameMode = data.optString("gameMode", GameMode.CASUAL.id).takeIf { it in GameMode.validIds } ?: GameMode.CASUAL.id,
+                evilShopClicks = data.optInt("evilShopClicks", 0).coerceAtLeast(0),
+                evilShopUnlocked = data.optBoolean("evilShopUnlocked", false),
                 theme = theme,
                 ownedThemes = owned,
                 music = data.optBoolean("music", true),
@@ -225,11 +317,23 @@ object SaveCodec {
                 muted = data.optBoolean("muted", false),
                 musicVolume = data.optInt("musicVolume", 45).coerceIn(0, 100),
                 sfxVolume = data.optInt("sfxVolume", 32).coerceIn(0, 100),
-                musicTrack = data.optString("musicTrack", GameplayMusicTrack.Auto.id)
-                    .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id,
+                musicTrack = musicTrack,
                 threeD = data.optBoolean("threeD", true),
                 photoSensitivity = data.optBoolean("photoSensitivity", false),
                 shopkeeperClicks = data.optInt("shopkeeperClicks", 0).coerceAtLeast(0),
+                blockSkin = data.optString("blockSkin", BlockSkinOption.Classic.id)
+                    .takeIf { it in ownedBlockSkins } ?: BlockSkinOption.Classic.id,
+                ownedBlockSkins = ownedBlockSkins,
+                ownedMusicTracks = ownedMusicTracks,
+                blockSfxPack = data.optString("blockSfxPack", BlockSfxPackOption.Classic.id)
+                    .takeIf { it in ownedBlockSfxPacks } ?: BlockSfxPackOption.Classic.id,
+                ownedBlockSfxPacks = ownedBlockSfxPacks,
+                clearFx = data.optString("clearFx", ClearFxOption.Classic.id)
+                    .takeIf { it in ownedClearFx } ?: ClearFxOption.Classic.id,
+                ownedClearFx = ownedClearFx,
+                ghostStyle = data.optString("ghostStyle", GhostStyleOption.Classic.id)
+                    .takeIf { it in ownedGhostStyles } ?: GhostStyleOption.Classic.id,
+                ownedGhostStyles = ownedGhostStyles,
                 highscores = scores,
                 achievements = achievements
             )

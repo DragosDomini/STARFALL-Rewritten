@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +28,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,25 +38,92 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ActivePiece
 import com.example.model.BOARD_HEIGHT
 import com.example.model.BOARD_WIDTH
+import com.example.model.BlockSkinOption
+import com.example.model.ClearFxOption
+import com.example.model.GhostStyleOption
 import com.example.model.PieceType
 import com.example.ui.theme.CosmicBoardBg
 import com.example.ui.theme.CosmicGridLine
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class CellPalette(
     val body: Color,
     val deep: Color,
+    val bright: Color,
     val glow: Color
 )
 
+private fun paletteFor(color: Color): CellPalette = CellPalette(
+    body = color,
+    deep = Color(color.red * 0.58f, color.green * 0.58f, color.blue * 0.58f, 1f),
+    bright = Color(
+        red = (color.red + (1f - color.red) * 0.45f).coerceIn(0f, 1f),
+        green = (color.green + (1f - color.green) * 0.45f).coerceIn(0f, 1f),
+        blue = (color.blue + (1f - color.blue) * 0.45f).coerceIn(0f, 1f),
+        alpha = 1f
+    ),
+    glow = color.copy(alpha = 0.28f)
+)
+
 private val CELL_PALETTES: Array<CellPalette> = Array(PieceType.entries.size) { idx ->
-    val type = PieceType.entries[idx]
-    val c = type.color
-    CellPalette(
-        body = c,
-        deep = Color(c.red * 0.65f, c.green * 0.65f, c.blue * 0.65f, 1f),
-        glow = c.copy(alpha = 0.26f)
-    )
+    paletteFor(PieceType.entries[idx].color)
 }
+
+private val PASTEL_PALETTES: Array<CellPalette> = arrayOf(
+    paletteFor(Color(0xFF9BE7FF)), // I
+    paletteFor(Color(0xFFFFF0A6)), // O
+    paletteFor(Color(0xFFD9B3FF)), // T
+    paletteFor(Color(0xFFA8F0C6)), // S
+    paletteFor(Color(0xFFFFB0C1)), // Z
+    paletteFor(Color(0xFFA8C8FF)), // J
+    paletteFor(Color(0xFFFFCAA0))  // L
+)
+
+private val GOLD_PALETTES: Array<CellPalette> = arrayOf(
+    paletteFor(Color(0xFFFFDF7E)), // I
+    paletteFor(Color(0xFFFFC94D)), // O
+    paletteFor(Color(0xFFF5A623)), // T
+    paletteFor(Color(0xFFEBD27C)), // S
+    paletteFor(Color(0xFFE68A2E)), // Z
+    paletteFor(Color(0xFFD4AF37)), // J
+    paletteFor(Color(0xFFFFB347))  // L
+)
+
+// Classic 4-shade 1989 pocket handheld olive-green LCD palette
+private val DMG_DARKEST = Color(0xFF0F380F)
+private val DMG_DARK = Color(0xFF306230)
+private val DMG_LIGHT = Color(0xFF8BAC0F)
+private val DMG_LIGHTEST = Color(0xFF9BBC0F)
+private val DMG_PALETTE = CellPalette(
+    body = DMG_LIGHT,
+    deep = DMG_DARK,
+    bright = DMG_LIGHTEST,
+    glow = DMG_LIGHT.copy(alpha = 0.25f)
+)
+private val ABYSSAL_CORE = Color(0xFF160913)
+private val ABYSSAL_CRIMSON = Color(0xFFFF3366)
+private val QUANTUM_CYAN = Color(0xFF00E5FF)
+private val QUANTUM_DARK = Color(0xFF0D1426)
+private val ABYSSAL_PALETTE = CellPalette(
+    body = Color(0xFF280B1C),
+    deep = Color(0xFF0F040C),
+    bright = ABYSSAL_CRIMSON,
+    glow = ABYSSAL_CRIMSON.copy(alpha = 0.30f)
+)
+private val QUANTUM_PALETTE = CellPalette(
+    body = Color(0xFF12263A),
+    deep = Color(0xFF090F1E),
+    bright = QUANTUM_CYAN,
+    glow = QUANTUM_CYAN.copy(alpha = 0.30f)
+)
+private val VOID_CIRCUIT_PALETTE = CellPalette(
+    body = Color(0xFF14111E),
+    deep = Color(0xFF07050D),
+    bright = Color(0xFF53F3D9),
+    glow = Color(0xFF00E5FF).copy(alpha = 0.28f)
+)
 
 private val SpecularWhiteStrong = Color.White.copy(alpha = 0.65f)
 private val SpecularWhiteSoft = Color.White.copy(alpha = 0.35f)
@@ -60,6 +132,73 @@ private val FlareCore = Color.White.copy(alpha = 0.88f)
 private val SpeckWhite = Color.White.copy(alpha = 0.85f)
 private val BevelShadow = Color.Black.copy(alpha = 0.42f)
 private val CellBorder = Color(0x33000000)
+private val NeonCoreDark = Color(0xCC070514)
+private val GoldRimColor = Color(0xFFFFF3B0)
+private val GoldDeepBorder = Color(0xFF6B4200)
+private val PixelWhiteHighlight = Color.White.copy(alpha = 0.72f)
+private val PixelBlackShadow = Color.Black.copy(alpha = 0.48f)
+private val CandyGloss = Color.White.copy(alpha = 0.62f)
+private val DashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+private val PrismColors = listOf(
+    Color(0xFFFF6AD5),
+    Color(0xFF9F7AFF),
+    Color(0xFF38E8FF),
+    Color(0xFF8CFFAE),
+    Color(0xFFFFEC8B)
+)
+
+private val GLITCH_CYAN = Color(0xFF00F0FF)
+private val GLITCH_CRIMSON = Color(0xFFFF2B60)
+private val GLITCH_GREEN = Color(0xFF5BFF7B)
+
+// Crisp 3x5 arcade ROM bitmap glyphs (each Int is 5 rows of 3-bit masks packed LSB-first)
+private val ARCADE_GLYPH_0 = intArrayOf(0b111, 0b101, 0b101, 0b101, 0b111)
+private val ARCADE_GLYPH_1 = intArrayOf(0b010, 0b110, 0b010, 0b010, 0b111)
+private val ARCADE_GLYPH_A = intArrayOf(0b010, 0b101, 0b111, 0b101, 0b101)
+private val ARCADE_GLYPH_B = intArrayOf(0b110, 0b101, 0b110, 0b101, 0b110)
+private val ARCADE_GLYPH_C = intArrayOf(0b111, 0b100, 0b100, 0b100, 0b111)
+private val ARCADE_GLYPH_D = intArrayOf(0b110, 0b101, 0b101, 0b101, 0b110)
+private val ARCADE_GLYPH_E = intArrayOf(0b111, 0b100, 0b110, 0b100, 0b111)
+private val ARCADE_GLYPH_F = intArrayOf(0b111, 0b100, 0b110, 0b100, 0b100)
+private val ARCADE_BINARY_GLYPHS = arrayOf(ARCADE_GLYPH_1, ARCADE_GLYPH_0)
+private val ARCADE_ALPHA_GLYPHS = arrayOf(
+    ARCADE_GLYPH_A, ARCADE_GLYPH_B, ARCADE_GLYPH_C,
+    ARCADE_GLYPH_D, ARCADE_GLYPH_E, ARCADE_GLYPH_F
+)
+
+private fun DrawScope.drawArcadeGlyph(
+    rows: IntArray,
+    x: Float,
+    y: Float,
+    pxW: Float,
+    pxH: Float,
+    color: Color,
+    alpha: Float = 1f
+) {
+    for (r in 0 until 5) {
+        val bits = rows[r]
+        for (c in 0 until 3) {
+            if ((bits and (1 shl (2 - c))) != 0) {
+                drawRect(
+                    color = color,
+                    topLeft = Offset(x + c * pxW, y + r * pxH),
+                    size = Size(pxW * 0.94f, pxH * 0.94f),
+                    alpha = alpha
+                )
+            }
+        }
+    }
+}
+
+private fun cellPaletteForSkin(pieceType: PieceType, skin: BlockSkinOption): CellPalette = when (skin) {
+    BlockSkinOption.PastelCandy -> PASTEL_PALETTES[pieceType.ordinal]
+    BlockSkinOption.SolarGold -> GOLD_PALETTES[pieceType.ordinal]
+    BlockSkinOption.TetroClassic -> DMG_PALETTE
+    BlockSkinOption.AbyssalShard, BlockSkinOption.BloodMoon -> ABYSSAL_PALETTE
+    BlockSkinOption.QuantumRift, BlockSkinOption.Singularity -> QUANTUM_PALETTE
+    BlockSkinOption.VoidCircuit -> VOID_CIRCUIT_PALETTE
+    else -> CELL_PALETTES[pieceType.ordinal]
+}
 
 private class CellMetrics(
     val pad: Float,
@@ -117,9 +256,222 @@ private class CellMetrics(
     }
 }
 
+private fun DrawScope.drawGhostCell(
+    palette: CellPalette,
+    ghostStyle: GhostStyleOption,
+    px: Float,
+    py: Float,
+    cellSize: Float,
+    metrics: CellMetrics,
+    ghostPulse: Float
+) {
+    val strokeW = (cellSize * 0.075f).coerceIn(1.3f, 2.6f)
+    val baseAlpha = (0.28f * ghostPulse).coerceIn(0.12f, 0.45f)
+    val borderAlpha = (0.78f * ghostPulse).coerceIn(0.42f, 0.96f)
+    val cx = px + cellSize * 0.5f
+    val cy = py + cellSize * 0.5f
+
+    when (ghostStyle) {
+        GhostStyleOption.Classic -> {
+            drawRoundRect(
+                color = palette.body,
+                alpha = baseAlpha * 0.35f,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = palette.body,
+                alpha = borderAlpha,
+                topLeft = Offset(px + metrics.pad + 0.5f, py + metrics.pad + 0.5f),
+                size = Size(metrics.innerSize - 1f, metrics.innerSize - 1f),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = strokeW)
+            )
+            val ch = metrics.crosshairLen
+            val crossAlpha = borderAlpha * 0.8f
+            drawLine(palette.body, Offset(cx - ch, cy), Offset(cx + ch, cy), 1f, alpha = crossAlpha)
+            drawLine(palette.body, Offset(cx, cy - ch), Offset(cx, cy + ch), 1f, alpha = crossAlpha)
+        }
+        GhostStyleOption.DottedHalo -> {
+            drawRoundRect(
+                color = palette.body,
+                alpha = borderAlpha * 0.92f,
+                topLeft = Offset(px + metrics.pad + 0.8f, py + metrics.pad + 0.8f),
+                size = Size(metrics.innerSize - 1.6f, metrics.innerSize - 1.6f),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = strokeW, pathEffect = DashEffect)
+            )
+            drawCircle(
+                color = palette.bright,
+                radius = (cellSize * 0.11f).coerceAtLeast(1.8f),
+                center = Offset(cx, cy),
+                alpha = borderAlpha * 0.72f
+            )
+        }
+        GhostStyleOption.NeonFrame -> {
+            val len = cellSize * 0.28f
+            val inset = metrics.pad + 1f
+            val l = px + inset
+            val t = py + inset
+            val r = px + cellSize - inset
+            val b = py + cellSize - inset
+            drawRoundRect(
+                color = palette.body,
+                alpha = baseAlpha * 0.28f,
+                topLeft = Offset(l, t),
+                size = Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(cellSize * 0.12f, cellSize * 0.12f)
+            )
+            val w = (strokeW * 1.25f).coerceAtMost(3.2f)
+            drawLine(palette.bright, Offset(l, t), Offset(l + len, t), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(l, t), Offset(l, t + len), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(r, t), Offset(r - len, t), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(r, t), Offset(r, t + len), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(l, b), Offset(l + len, b), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(l, b), Offset(l, b - len), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(r, b), Offset(r - len, b), w, StrokeCap.Round, alpha = borderAlpha)
+            drawLine(palette.bright, Offset(r, b), Offset(r, b - len), w, StrokeCap.Round, alpha = borderAlpha)
+        }
+        GhostStyleOption.SolidTint -> {
+            drawRoundRect(
+                color = palette.body,
+                alpha = (0.34f * ghostPulse).coerceIn(0.18f, 0.44f),
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = palette.bright,
+                alpha = (0.55f * ghostPulse).coerceIn(0.30f, 0.72f),
+                topLeft = Offset(px + metrics.pad + 0.5f, py + metrics.pad + 0.5f),
+                size = Size(metrics.innerSize - 1f, metrics.innerSize - 1f),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = 1.1f)
+            )
+        }
+        GhostStyleOption.Matrix89 -> {
+            val pad = (cellSize * 0.06f).coerceAtLeast(1.2f)
+            val s = (cellSize - pad * 2f).coerceAtLeast(1f)
+            val x0 = px + pad
+            val y0 = py + pad
+            val pSz = (s * 0.16f).coerceAtLeast(1.6f)
+            val a = (0.85f * ghostPulse).coerceIn(0.45f, 0.96f)
+            drawRect(DMG_LIGHT, Offset(x0, y0), Size(s, s), alpha = a * 0.14f)
+            drawRect(DMG_LIGHTEST, Offset(x0, y0), Size(s, s), alpha = a * 0.78f, style = Stroke(width = 1.3f))
+            // Classic LCD pixel corner dots
+            drawRect(DMG_LIGHTEST, Offset(x0 + 1f, y0 + 1f), Size(pSz, pSz), alpha = a)
+            drawRect(DMG_LIGHTEST, Offset(x0 + s - pSz - 1f, y0 + 1f), Size(pSz, pSz), alpha = a)
+            drawRect(DMG_LIGHTEST, Offset(x0 + 1f, y0 + s - pSz - 1f), Size(pSz, pSz), alpha = a)
+            drawRect(DMG_LIGHTEST, Offset(x0 + s - pSz - 1f, y0 + s - pSz - 1f), Size(pSz, pSz), alpha = a)
+        }
+        GhostStyleOption.PhantomRift -> {
+            val shift = (cellSize * 0.07f).coerceIn(1.2f, 2.8f)
+            val a = (0.82f * ghostPulse).coerceIn(0.40f, 0.95f)
+            val x0 = px + metrics.pad + 0.5f
+            val y0 = py + metrics.pad + 0.5f
+            val s = (metrics.innerSize - 1f).coerceAtLeast(1f)
+            drawRoundRect(
+                color = ABYSSAL_CRIMSON,
+                alpha = a * 0.16f,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            // Dual chromatic hologram offset outlines
+            drawRoundRect(
+                color = ABYSSAL_CRIMSON,
+                alpha = a * 0.85f,
+                topLeft = Offset(x0 - shift * 0.45f, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = strokeW * 0.85f, pathEffect = DashEffect)
+            )
+            drawRoundRect(
+                color = QUANTUM_CYAN,
+                alpha = a * 0.80f,
+                topLeft = Offset(x0 + shift * 0.45f, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = strokeW * 0.72f)
+            )
+            drawLine(
+                color = QUANTUM_CYAN,
+                start = Offset(x0 + s * 0.22f, y0 + s * 0.5f),
+                end = Offset(x0 + s * 0.78f, y0 + s * 0.5f),
+                strokeWidth = 1.2f,
+                alpha = a * 0.75f
+            )
+        }
+        GhostStyleOption.NullEcho -> {
+            val a = (0.76f * ghostPulse).coerceIn(0.32f, 0.92f)
+            val x0 = px + metrics.pad + 0.5f
+            val y0 = py + metrics.pad + 0.5f
+            val s = (metrics.innerSize - 1f).coerceAtLeast(1f)
+            drawRect(
+                color = Color(0xFF0D0414),
+                alpha = a * 0.35f,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s)
+            )
+            // Wireframe X cross + hollow scanline frame
+            drawRect(
+                color = Color(0xFF53F3D9),
+                alpha = a * 0.85f,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                style = Stroke(width = strokeW * 0.72f, pathEffect = DashEffect)
+            )
+            drawLine(ABYSSAL_CRIMSON, Offset(x0 + s * 0.16f, y0 + s * 0.16f), Offset(x0 + s * 0.84f, y0 + s * 0.84f), 1.1f, alpha = a * 0.7f)
+            drawLine(QUANTUM_CYAN, Offset(x0 + s * 0.84f, y0 + s * 0.16f), Offset(x0 + s * 0.16f, y0 + s * 0.84f), 1.1f, alpha = a * 0.7f)
+        }
+        GhostStyleOption.PulseBeam -> {
+            val a = (0.86f * ghostPulse).coerceIn(0.42f, 0.96f)
+            val x0 = px + metrics.pad + 1f
+            val y0 = py + metrics.pad + 1f
+            val s = (metrics.innerSize - 2f).coerceAtLeast(1f)
+            val capW = (strokeW * 1.1f).coerceIn(1.4f, 2.8f)
+            drawRoundRect(
+                color = palette.body,
+                alpha = a * 0.18f,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            // Horizontal laser bars top & bottom + core photon
+            drawLine(palette.bright, Offset(x0 + s * 0.12f, y0), Offset(x0 + s * 0.88f, y0), capW, StrokeCap.Round, alpha = a)
+            drawLine(palette.bright, Offset(x0 + s * 0.12f, y0 + s), Offset(x0 + s * 0.88f, y0 + s), capW, StrokeCap.Round, alpha = a)
+            drawCircle(Color.White, (s * 0.14f).coerceAtLeast(1.8f), Offset(cx, cy), alpha = a * 0.85f)
+        }
+        GhostStyleOption.RuneLock -> {
+            val a = (0.86f * ghostPulse).coerceIn(0.42f, 0.96f)
+            val x0 = px + metrics.pad + 0.5f
+            val y0 = py + metrics.pad + 0.5f
+            val s = (metrics.innerSize - 1f).coerceAtLeast(1f)
+            val r = s * 0.42f
+            val runePath = Path().apply {
+                moveTo(cx, cy - r)
+                lineTo(cx + r, cy)
+                lineTo(cx, cy + r)
+                lineTo(cx - r, cy)
+                close()
+            }
+            drawRoundRect(
+                color = ABYSSAL_CRIMSON,
+                alpha = a * 0.12f,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawPath(runePath, ABYSSAL_CRIMSON, alpha = a * 0.9f, style = Stroke(width = strokeW * 0.95f))
+            drawCircle(Color(0xFFFFD56B), (s * 0.11f).coerceAtLeast(1.4f), Offset(cx, cy), alpha = a)
+        }
+    }
+}
+
 /**
- * Draws a crystalline cosmic gemstone cell without per-frame allocations
- * so gameplay stays locked at 60-120fps even on lower-end hardware.
+ * Draws a cell styled by the equipped [BlockSkinOption] or [GhostStyleOption]
+ * with minimal per-frame allocations so gameplay remains silky smooth.
  */
 private fun DrawScope.drawCosmicCell(
     pieceType: PieceType,
@@ -129,110 +481,868 @@ private fun DrawScope.drawCosmicCell(
     metrics: CellMetrics,
     threeD: Boolean,
     photoSensitivity: Boolean,
+    blockSkin: BlockSkinOption = BlockSkinOption.Classic,
+    ghostStyle: GhostStyleOption = GhostStyleOption.Classic,
     isGhost: Boolean = false,
     ghostPulse: Float = 1f
 ) {
-    val palette = CELL_PALETTES[pieceType.ordinal]
+    val palette = cellPaletteForSkin(pieceType, blockSkin)
     val px = col * cellSize
     val py = row * cellSize
 
     if (isGhost) {
-        val ghostAlpha = (0.28f * ghostPulse).coerceIn(0.12f, 0.45f)
-        val borderAlpha = (0.75f * ghostPulse).coerceIn(0.40f, 0.95f)
-
-        drawRoundRect(
-            color = palette.body,
-            alpha = ghostAlpha * 0.35f,
-            topLeft = Offset(px + metrics.pad, py + metrics.pad),
-            size = Size(metrics.innerSize, metrics.innerSize),
-            cornerRadius = metrics.cornerRadius
-        )
-        drawRoundRect(
-            color = palette.body,
-            alpha = borderAlpha,
-            topLeft = Offset(px + metrics.pad + 0.5f, py + metrics.pad + 0.5f),
-            size = Size(metrics.innerSize - 1f, metrics.innerSize - 1f),
-            cornerRadius = metrics.cornerRadius,
-            style = Stroke(width = (cellSize * 0.07f).coerceIn(1.2f, 2.4f))
-        )
-
-        val cx = px + cellSize * 0.5f
-        val cy = py + cellSize * 0.5f
-        val ch = metrics.crosshairLen
-        val crossAlpha = borderAlpha * 0.8f
-        drawLine(palette.body, Offset(cx - ch, cy), Offset(cx + ch, cy), 1f, alpha = crossAlpha)
-        drawLine(palette.body, Offset(cx, cy - ch), Offset(cx, cy + ch), 1f, alpha = crossAlpha)
+        drawGhostCell(palette, ghostStyle, px, py, cellSize, metrics, ghostPulse)
         return
     }
 
-    // Outer neon glow
-    if (!photoSensitivity) {
-        drawRoundRect(
-            color = palette.glow,
-            topLeft = Offset(px, py),
-            size = Size(cellSize, cellSize),
-            cornerRadius = CornerRadius(cellSize * 0.25f, cellSize * 0.25f)
-        )
+    when (blockSkin) {
+        BlockSkinOption.NeonWire -> {
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = palette.glow,
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f)
+                )
+            }
+            drawRoundRect(
+                color = NeonCoreDark,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = palette.body,
+                alpha = 0.22f,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            val outlineW = (cellSize * 0.11f).coerceIn(1.8f, 3.6f)
+            drawRoundRect(
+                color = palette.bright,
+                topLeft = Offset(px + metrics.pad + outlineW * 0.35f, py + metrics.pad + outlineW * 0.35f),
+                size = Size(
+                    (metrics.innerSize - outlineW * 0.7f).coerceAtLeast(1f),
+                    (metrics.innerSize - outlineW * 0.7f).coerceAtLeast(1f)
+                ),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = outlineW)
+            )
+            val coreR = (cellSize * 0.13f).coerceAtLeast(2f)
+            drawCircle(palette.body, coreR, Offset(px + cellSize * 0.5f, py + cellSize * 0.5f), alpha = 0.85f)
+            drawCircle(Color.White, coreR * 0.45f, Offset(px + cellSize * 0.5f, py + cellSize * 0.5f), alpha = 0.9f)
+        }
+
+        BlockSkinOption.CrystalGem -> {
+            val pad = metrics.pad
+            val s = metrics.innerSize
+            val x0 = px + pad
+            val y0 = py + pad
+            val x1 = x0 + s
+            val y1 = y0 + s
+            val cx = x0 + s * 0.5f
+            val cy = y0 + s * 0.5f
+            val m = s * 0.22f
+
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = palette.glow,
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.2f, cellSize * 0.2f)
+                )
+            }
+            // Main faceted body
+            val facetPath = Path().apply {
+                moveTo(x0, y0)
+                lineTo(x1, y0)
+                lineTo(cx, cy)
+                close()
+            }
+            val rightPath = Path().apply {
+                moveTo(x1, y0)
+                lineTo(x1, y1)
+                lineTo(cx, cy)
+                close()
+            }
+            val bottomPath = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x0, y1)
+                lineTo(cx, cy)
+                close()
+            }
+            val leftPath = Path().apply {
+                moveTo(x0, y1)
+                lineTo(x0, y0)
+                lineTo(cx, cy)
+                close()
+            }
+            drawPath(facetPath, palette.bright)
+            drawPath(leftPath, palette.body)
+            drawPath(rightPath, palette.body.copy(alpha = 0.86f))
+            drawPath(bottomPath, palette.deep)
+
+            // Center cut diamond table
+            val tablePath = Path().apply {
+                moveTo(cx, y0 + m)
+                lineTo(x1 - m, cy)
+                lineTo(cx, y1 - m)
+                lineTo(x0 + m, cy)
+                close()
+            }
+            drawPath(tablePath, Color.White.copy(alpha = if (photoSensitivity) 0.16f else 0.32f))
+            drawPath(tablePath, Color.White.copy(alpha = 0.65f), style = Stroke(width = 1.0f))
+            drawRect(Color.White.copy(alpha = 0.35f), Offset(x0, y0), Size(s, s), style = Stroke(width = 0.9f))
+        }
+
+        BlockSkinOption.RetroPixel -> {
+            val pad = (cellSize * 0.03f).coerceAtLeast(0.8f)
+            val s = (cellSize - pad * 2f).coerceAtLeast(1f)
+            val x0 = px + pad
+            val y0 = py + pad
+            val b = (s * 0.16f).coerceIn(2f, 5.5f)
+            drawRect(palette.body, Offset(x0, y0), Size(s, s))
+            // Crisp top + left bright pixel bevel
+            drawRect(PixelWhiteHighlight, Offset(x0, y0), Size(s, b))
+            drawRect(PixelWhiteHighlight, Offset(x0, y0), Size(b, s))
+            // Crisp bottom + right dark pixel bevel
+            drawRect(PixelBlackShadow, Offset(x0, y0 + s - b), Size(s, b))
+            drawRect(PixelBlackShadow, Offset(x0 + s - b, y0), Size(b, s))
+            // Tiny inner pixel square glint
+            drawRect(
+                Color.White.copy(alpha = 0.55f),
+                Offset(x0 + b * 1.3f, y0 + b * 1.3f),
+                Size(b * 1.1f, b * 1.1f)
+            )
+            drawRect(Color.Black.copy(alpha = 0.65f), Offset(x0, y0), Size(s, s), style = Stroke(width = 1.0f))
+        }
+
+        BlockSkinOption.PastelCandy -> {
+            val radius = CornerRadius(metrics.innerSize * 0.36f, metrics.innerSize * 0.36f)
+            drawRoundRect(
+                color = palette.deep.copy(alpha = 0.9f),
+                topLeft = Offset(px + metrics.pad, py + metrics.pad + 1f),
+                size = Size(metrics.innerSize, metrics.innerSize - 1f),
+                cornerRadius = radius
+            )
+            drawRoundRect(
+                color = palette.body,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize * 0.92f),
+                cornerRadius = radius
+            )
+            // Soft glossy pill highlight at top
+            drawRoundRect(
+                color = CandyGloss,
+                topLeft = Offset(px + metrics.pad + metrics.innerSize * 0.18f, py + metrics.pad + metrics.innerSize * 0.12f),
+                size = Size(metrics.innerSize * 0.64f, metrics.innerSize * 0.22f),
+                cornerRadius = CornerRadius(metrics.innerSize * 0.14f, metrics.innerSize * 0.14f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.72f),
+                radius = (cellSize * 0.055f).coerceAtLeast(1f),
+                center = Offset(px + cellSize * 0.72f, py + cellSize * 0.74f)
+            )
+        }
+
+        BlockSkinOption.SolarGold -> {
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = Color(0x44FFBE3B),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f)
+                )
+            }
+            drawRoundRect(
+                color = GoldDeepBorder,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(palette.bright, palette.body, palette.deep),
+                    start = Offset(px, py),
+                    end = Offset(px + cellSize, py + cellSize)
+                ),
+                topLeft = Offset(px + metrics.pad + 1f, py + metrics.pad + 1f),
+                size = Size((metrics.innerSize - 2f).coerceAtLeast(1f), (metrics.innerSize - 2f).coerceAtLeast(1f)),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = GoldRimColor.copy(alpha = 0.85f),
+                topLeft = Offset(px + metrics.pad + 1f, py + metrics.pad + 1f),
+                size = Size((metrics.innerSize - 2f).coerceAtLeast(1f), (metrics.innerSize - 2f).coerceAtLeast(1f)),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = (cellSize * 0.075f).coerceIn(1.2f, 2.5f))
+            )
+            // Diagonal metallic shine
+            drawLine(
+                color = Color.White.copy(alpha = if (photoSensitivity) 0.25f else 0.55f),
+                start = Offset(px + cellSize * 0.24f, py + cellSize * 0.72f),
+                end = Offset(px + cellSize * 0.74f, py + cellSize * 0.22f),
+                strokeWidth = (cellSize * 0.09f).coerceIn(1.5f, 3.2f),
+                cap = StrokeCap.Round
+            )
+        }
+
+        BlockSkinOption.TetroClassic -> {
+            // Iconic 1989 4-shade olive-green LCD block tiles differentiated by piece type
+            val pad = (cellSize * 0.03f).coerceAtLeast(0.8f)
+            val s = (cellSize - pad * 2f).coerceAtLeast(1f)
+            val x0 = px + pad
+            val y0 = py + pad
+            val b = (s * 0.14f).coerceIn(1.8f, 4.5f)
+            drawRect(DMG_LIGHTEST, Offset(x0, y0), Size(s, s))
+            drawRect(DMG_DARKEST, Offset(x0, y0), Size(s, s), style = Stroke(width = b))
+            when (pieceType) {
+                PieceType.O -> {
+                    // Hollow framed block with thick inner dark square
+                    drawRect(DMG_LIGHT, Offset(x0 + b, y0 + b), Size(s - b * 2f, s - b * 2f))
+                    drawRect(DMG_LIGHTEST, Offset(x0 + b * 2.1f, y0 + b * 2.1f), Size((s - b * 4.2f).coerceAtLeast(1f), (s - b * 4.2f).coerceAtLeast(1f)))
+                }
+                PieceType.I -> {
+                    // Crisp horizontal LCD scan brick
+                    drawRect(DMG_DARK, Offset(x0 + b * 0.8f, y0 + b * 0.8f), Size(s - b * 1.6f, s - b * 1.6f))
+                    drawRect(DMG_LIGHT, Offset(x0 + b * 1.4f, y0 + b * 1.4f), Size((s - b * 2.8f).coerceAtLeast(1f), (s - b * 2.8f).coerceAtLeast(1f)))
+                    drawRect(DMG_LIGHTEST, Offset(x0 + b * 1.6f, y0 + b * 1.6f), Size((s - b * 3.2f).coerceAtLeast(1f), (b * 1.0f).coerceAtLeast(1f)))
+                }
+                PieceType.T -> {
+                    // Classic dark inner square dot
+                    drawRect(DMG_LIGHT, Offset(x0 + b, y0 + b), Size(s - b * 2f, s - b * 2f))
+                    val inner = (s * 0.42f).coerceAtLeast(2f)
+                    drawRect(DMG_DARKEST, Offset(x0 + (s - inner) * 0.5f, y0 + (s - inner) * 0.5f), Size(inner, inner))
+                }
+                PieceType.S, PieceType.Z -> {
+                    // Classic cross-shaded brick
+                    drawRect(DMG_DARK, Offset(x0 + b, y0 + b), Size(s - b * 2f, s - b * 2f))
+                    val dot = (s * 0.28f).coerceAtLeast(1.8f)
+                    drawRect(DMG_LIGHTEST, Offset(x0 + (s - dot) * 0.5f, y0 + (s - dot) * 0.5f), Size(dot, dot))
+                }
+                PieceType.J, PieceType.L -> {
+                    // Classic solid beveled handheld tile
+                    drawRect(DMG_DARK, Offset(x0 + b, y0 + b), Size(s - b * 2f, s - b * 2f))
+                    drawRect(DMG_DARKEST, Offset(x0 + b * 1.6f, y0 + b * 1.6f), Size((s - b * 3.2f).coerceAtLeast(1f), (s - b * 3.2f).coerceAtLeast(1f)))
+                    drawRect(DMG_LIGHT, Offset(x0 + b * 1.6f, y0 + b * 1.6f), Size((b * 1.1f).coerceAtLeast(1f), (b * 1.1f).coerceAtLeast(1f)))
+                }
+            }
+        }
+
+        BlockSkinOption.AbyssalShard -> {
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = ABYSSAL_CRIMSON.copy(alpha = 0.24f),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.2f, cellSize * 0.2f)
+                )
+            }
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            drawRoundRect(
+                color = ABYSSAL_CORE,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            // Cracked crimson inner fracture line
+            val crackPath = Path().apply {
+                moveTo(x0 + s * 0.18f, y0 + s * 0.80f)
+                lineTo(x0 + s * 0.48f, y0 + s * 0.50f)
+                lineTo(x0 + s * 0.36f, y0 + s * 0.34f)
+                lineTo(x0 + s * 0.82f, y0 + s * 0.18f)
+            }
+            drawPath(
+                path = crackPath,
+                color = ABYSSAL_CRIMSON,
+                style = Stroke(width = (cellSize * 0.10f).coerceIn(1.5f, 3.0f), cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = crackPath,
+                color = Color(0xFFFFB3C6),
+                style = Stroke(width = (cellSize * 0.04f).coerceIn(0.8f, 1.4f), cap = StrokeCap.Round)
+            )
+            drawRoundRect(
+                color = ABYSSAL_CRIMSON.copy(alpha = 0.90f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = (cellSize * 0.08f).coerceIn(1.2f, 2.4f))
+            )
+            drawCircle(
+                color = ABYSSAL_CRIMSON,
+                radius = (cellSize * 0.085f).coerceAtLeast(1.4f),
+                center = Offset(x0 + s * 0.72f, y0 + s * 0.72f),
+                alpha = 0.85f
+            )
+        }
+
+        BlockSkinOption.QuantumRift -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = QUANTUM_CYAN.copy(alpha = 0.22f),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.22f, cellSize * 0.22f)
+                )
+            }
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(QUANTUM_DARK, Color(0xFF2B0A22)),
+                    start = Offset(x0, y0),
+                    end = Offset(x0 + s, y0 + s)
+                ),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            // Phase-shifted cyan/crimson diagonal split core
+            val topHalf = Path().apply {
+                moveTo(x0 + s * 0.14f, y0 + s * 0.14f)
+                lineTo(x0 + s * 0.86f, y0 + s * 0.14f)
+                lineTo(x0 + s * 0.14f, y0 + s * 0.86f)
+                close()
+            }
+            val botHalf = Path().apply {
+                moveTo(x0 + s * 0.86f, y0 + s * 0.86f)
+                lineTo(x0 + s * 0.86f, y0 + s * 0.14f)
+                lineTo(x0 + s * 0.14f, y0 + s * 0.86f)
+                close()
+            }
+            drawPath(topHalf, QUANTUM_CYAN.copy(alpha = 0.42f))
+            drawPath(botHalf, ABYSSAL_CRIMSON.copy(alpha = 0.42f))
+            drawLine(
+                color = Color.White.copy(alpha = 0.90f),
+                start = Offset(x0 + s * 0.18f, y0 + s * 0.82f),
+                end = Offset(x0 + s * 0.82f, y0 + s * 0.18f),
+                strokeWidth = (cellSize * 0.06f).coerceIn(1.0f, 2.0f),
+                cap = StrokeCap.Round
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(QUANTUM_CYAN, ABYSSAL_CRIMSON),
+                    start = Offset(x0, y0),
+                    end = Offset(x0 + s, y0 + s)
+                ),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = (cellSize * 0.085f).coerceIn(1.3f, 2.6f))
+            )
+        }
+
+        BlockSkinOption.VoidCircuit -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val cx = x0 + s * 0.5f
+            val cy = y0 + s * 0.5f
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = Color(0x3300E5FF),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.18f, cellSize * 0.18f)
+                )
+            }
+            drawRoundRect(
+                color = Color(0xFF100E1B),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(s * 0.16f, s * 0.16f)
+            )
+            // Etched PCB trace lines + glowing node
+            val traceColor = if (pieceType.ordinal % 2 == 0) QUANTUM_CYAN else ABYSSAL_CRIMSON
+            val traceW = (cellSize * 0.065f).coerceIn(1.0f, 2.0f)
+            drawLine(traceColor, Offset(x0 + s * 0.16f, cy), Offset(cx - s * 0.12f, cy), traceW, StrokeCap.Round)
+            drawLine(traceColor, Offset(cx + s * 0.12f, cy), Offset(x0 + s * 0.84f, cy), traceW, StrokeCap.Round)
+            drawLine(traceColor, Offset(cx, y0 + s * 0.16f), Offset(cx, cy - s * 0.12f), traceW, StrokeCap.Round)
+            drawLine(traceColor, Offset(cx, cy + s * 0.12f), Offset(cx, y0 + s * 0.84f), traceW, StrokeCap.Round)
+            drawCircle(traceColor, (s * 0.15f).coerceAtLeast(1.8f), Offset(cx, cy))
+            drawCircle(Color.White, (s * 0.06f).coerceAtLeast(0.8f), Offset(cx, cy))
+            drawRoundRect(
+                color = traceColor.copy(alpha = 0.88f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(s * 0.16f, s * 0.16f),
+                style = Stroke(width = (cellSize * 0.07f).coerceIn(1.2f, 2.2f))
+            )
+        }
+
+        BlockSkinOption.PlasmaCore -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val cx = x0 + s * 0.5f
+            val cy = y0 + s * 0.5f
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = palette.glow,
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.25f, cellSize * 0.25f)
+                )
+            }
+            drawRoundRect(
+                color = Color(0xFF0E0820),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = palette.body.copy(alpha = 0.85f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = (cellSize * 0.07f).coerceIn(1.1f, 2.2f))
+            )
+            drawCircle(palette.body, s * 0.34f, Offset(cx, cy), alpha = 0.55f)
+            drawCircle(palette.bright, s * 0.23f, Offset(cx, cy), alpha = 0.92f)
+            drawCircle(Color.White, (s * 0.11f).coerceAtLeast(1.4f), Offset(cx, cy), alpha = 0.96f)
+        }
+
+        BlockSkinOption.HoloMatrix -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = palette.body.copy(alpha = 0.18f),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.20f, cellSize * 0.20f)
+                )
+            }
+            drawRoundRect(
+                color = palette.body.copy(alpha = 0.24f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(s * 0.15f, s * 0.15f)
+            )
+            // Crisp hologram scanlines
+            drawLine(palette.bright.copy(alpha = 0.55f), Offset(x0 + s * 0.1f, y0 + s * 0.32f), Offset(x0 + s * 0.9f, y0 + s * 0.32f), 1.1f)
+            drawLine(palette.bright.copy(alpha = 0.45f), Offset(x0 + s * 0.1f, y0 + s * 0.55f), Offset(x0 + s * 0.9f, y0 + s * 0.55f), 1.1f)
+            drawLine(palette.bright.copy(alpha = 0.55f), Offset(x0 + s * 0.1f, y0 + s * 0.78f), Offset(x0 + s * 0.9f, y0 + s * 0.78f), 1.1f)
+            drawRoundRect(
+                color = palette.bright,
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(s * 0.15f, s * 0.15f),
+                style = Stroke(width = (cellSize * 0.08f).coerceIn(1.2f, 2.4f))
+            )
+        }
+
+        BlockSkinOption.BloodMoon -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val cx = x0 + s * 0.5f
+            val cy = y0 + s * 0.5f
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF280614), Color(0xFF0C0209))),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawCircle(ABYSSAL_CRIMSON, s * 0.28f, Offset(cx, cy), alpha = 0.90f)
+            drawCircle(Color(0xFF14030B), s * 0.21f, Offset(cx + s * 0.08f, cy - s * 0.04f))
+            drawRoundRect(
+                color = Color(0xFFFF6E91).copy(alpha = 0.85f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = (cellSize * 0.07f).coerceIn(1.1f, 2.2f))
+            )
+        }
+
+        BlockSkinOption.Singularity -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val cx = x0 + s * 0.5f
+            val cy = y0 + s * 0.5f
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = Color(0x38FF3366),
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f)
+                )
+            }
+            drawRoundRect(
+                color = Color(0xFF05020A),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawCircle(
+                brush = Brush.sweepGradient(listOf(QUANTUM_CYAN, ABYSSAL_CRIMSON, Color(0xFFFFE57F), QUANTUM_CYAN)),
+                radius = s * 0.34f,
+                center = Offset(cx, cy),
+                style = Stroke(width = (cellSize * 0.09f).coerceIn(1.4f, 2.8f))
+            )
+            drawCircle(Color.Black, s * 0.20f, Offset(cx, cy))
+            drawRoundRect(
+                color = QUANTUM_CYAN.copy(alpha = 0.65f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = 1.0f)
+            )
+        }
+
+        BlockSkinOption.Glitched -> {
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val shift = (cellSize * 0.06f).coerceIn(1.0f, 2.4f)
+            val colI = col.toInt()
+            val rowI = row.toInt()
+            val seed = colI * 3 + rowI * 5 + pieceType.ordinal
+
+            // Chromatic RGB split ghost border (classic CRT corruption)
+            if (!photoSensitivity) {
+                drawRect(
+                    color = GLITCH_CYAN.copy(alpha = 0.55f),
+                    topLeft = Offset(x0 - shift, y0),
+                    size = Size(s, s),
+                    style = Stroke(width = 1.2f)
+                )
+                drawRect(
+                    color = GLITCH_CRIMSON.copy(alpha = 0.55f),
+                    topLeft = Offset(x0 + shift, y0),
+                    size = Size(s, s),
+                    style = Stroke(width = 1.2f)
+                )
+            }
+
+            // Deep arcade CRT obsidian base with subtle piece color tint
+            drawRect(Color(0xFF06030D), Offset(x0, y0), Size(s, s))
+            drawRect(palette.body.copy(alpha = 0.26f), Offset(x0, y0), Size(s, s))
+
+            // Horizontal corruption bar accents
+            drawRect(
+                color = GLITCH_CYAN.copy(alpha = 0.18f),
+                topLeft = Offset(x0, y0 + s * 0.08f),
+                size = Size(s, s * 0.40f)
+            )
+            drawRect(
+                color = GLITCH_CRIMSON.copy(alpha = 0.16f),
+                topLeft = Offset(x0, y0 + s * 0.52f),
+                size = Size(s, s * 0.40f)
+            )
+
+            // Alternating arcade corruption lines: Row 1 = 1s & 0s, Row 2 = A B C D E F
+            val usableW = s * 0.80f
+            val unitW = usableW / 15f // 4 chars * 3px + 3 gaps * 1px = 15 units
+            val unitH = unitW
+            val gx0 = x0 + s * 0.10f
+            val line1Y = y0 + s * 0.14f
+            val line2Y = y0 + s * 0.56f
+            val flipRow = (colI + rowI) % 2
+
+            for (chIdx in 0 until 4) {
+                val cx = gx0 + chIdx * 4f * unitW
+                val binGlyph = ARCADE_BINARY_GLYPHS[(chIdx + flipRow) and 1]
+                val binColor = if ((chIdx + flipRow) % 2 == 0) GLITCH_GREEN else GLITCH_CYAN
+                drawArcadeGlyph(binGlyph, cx, line1Y, unitW, unitH, binColor, alpha = 0.96f)
+
+                val alphaGlyph = ARCADE_ALPHA_GLYPHS[(seed + chIdx) % ARCADE_ALPHA_GLYPHS.size]
+                val alphaColor = if (chIdx % 2 == 0) Color.White else palette.bright
+                drawArcadeGlyph(alphaGlyph, cx, line2Y, unitW, unitH, alphaColor, alpha = 0.96f)
+            }
+
+            drawRect(
+                color = palette.bright.copy(alpha = 0.88f),
+                topLeft = Offset(x0, y0),
+                size = Size(s, s),
+                style = Stroke(width = (cellSize * 0.065f).coerceIn(1.0f, 2.0f))
+            )
+        }
+
+        BlockSkinOption.Classic -> {
+            if (!photoSensitivity) {
+                drawRoundRect(
+                    color = palette.glow,
+                    topLeft = Offset(px, py),
+                    size = Size(cellSize, cellSize),
+                    cornerRadius = CornerRadius(cellSize * 0.25f, cellSize * 0.25f)
+                )
+            }
+            drawRoundRect(
+                color = palette.deep,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius
+            )
+            drawRoundRect(
+                color = palette.body,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize * 0.90f, metrics.innerSize * 0.86f),
+                cornerRadius = metrics.cornerRadius
+            )
+            val rimColor = if (photoSensitivity) SpecularWhiteSoft else SpecularWhiteStrong
+            val rimX = px + metrics.rimStartX
+            val rimY = py + metrics.rimStartY
+            drawLine(rimColor, Offset(rimX, py + metrics.pad + metrics.rimCornerSpan), Offset(rimX, rimY), metrics.rimW, StrokeCap.Round)
+            drawLine(rimColor, Offset(rimX, rimY), Offset(px + metrics.pad + metrics.rimCornerSpan, rimY), metrics.rimW, StrokeCap.Round)
+            if (!photoSensitivity) {
+                val cx = px + metrics.flareCenterX
+                val cy = py + metrics.flareCenterY
+                drawCircle(FlareOuter, metrics.flareR, Offset(cx, cy))
+                drawCircle(FlareCore, metrics.flareCoreR, Offset(cx, cy))
+                drawCircle(SpeckWhite, 1.2f, Offset(px + metrics.speck1X, py + metrics.speck1Y))
+                drawCircle(SpeckWhite, 0.8f, Offset(px + metrics.speck2X, py + metrics.speck2Y))
+                drawCircle(SpeckWhite, 0.9f, Offset(px + metrics.speck3X, py + metrics.speck3Y))
+                drawCircle(SpeckWhite, 0.7f, Offset(px + metrics.speck4X, py + metrics.speck4Y))
+            }
+            if (threeD) {
+                val inset = metrics.inset
+                val bevel = metrics.bevel
+                val span = metrics.bevelSpan
+                drawRect(SpecularWhiteSoft, Offset(px + inset, py + inset), Size(span, bevel))
+                drawRect(BevelShadow, Offset(px + inset, py + cellSize - inset - bevel), Size(span, bevel))
+                drawRect(BevelShadow, Offset(px + cellSize - inset - bevel, py + inset), Size(bevel, span))
+            }
+            drawRoundRect(
+                color = CellBorder,
+                topLeft = Offset(px + metrics.pad, py + metrics.pad),
+                size = Size(metrics.innerSize, metrics.innerSize),
+                cornerRadius = metrics.cornerRadius,
+                style = Stroke(width = 0.8f)
+            )
+        }
     }
-
-    // Layered crystalline gem body
-    drawRoundRect(
-        color = palette.deep,
-        topLeft = Offset(px + metrics.pad, py + metrics.pad),
-        size = Size(metrics.innerSize, metrics.innerSize),
-        cornerRadius = metrics.cornerRadius
-    )
-    drawRoundRect(
-        color = palette.body,
-        topLeft = Offset(px + metrics.pad, py + metrics.pad),
-        size = Size(metrics.innerSize * 0.90f, metrics.innerSize * 0.86f),
-        cornerRadius = metrics.cornerRadius
-    )
-
-    // Gloss Specular Rim on Top & Left edges
-    val rimColor = if (photoSensitivity) SpecularWhiteSoft else SpecularWhiteStrong
-    val rimX = px + metrics.rimStartX
-    val rimY = py + metrics.rimStartY
-    drawLine(rimColor, Offset(rimX, py + metrics.pad + metrics.rimCornerSpan), Offset(rimX, rimY), metrics.rimW, StrokeCap.Round)
-    drawLine(rimColor, Offset(rimX, rimY), Offset(px + metrics.pad + metrics.rimCornerSpan, rimY), metrics.rimW, StrokeCap.Round)
-
-    // Inner Starlight Diamond Core Flare
-    if (!photoSensitivity) {
-        val cx = px + metrics.flareCenterX
-        val cy = py + metrics.flareCenterY
-        drawCircle(FlareOuter, metrics.flareR, Offset(cx, cy))
-        drawCircle(FlareCore, metrics.flareCoreR, Offset(cx, cy))
-
-        drawCircle(SpeckWhite, 1.2f, Offset(px + metrics.speck1X, py + metrics.speck1Y))
-        drawCircle(SpeckWhite, 0.8f, Offset(px + metrics.speck2X, py + metrics.speck2Y))
-        drawCircle(SpeckWhite, 0.9f, Offset(px + metrics.speck3X, py + metrics.speck3Y))
-        drawCircle(SpeckWhite, 0.7f, Offset(px + metrics.speck4X, py + metrics.speck4Y))
-    }
-
-    // 3D Prism Extrusion / Bevel Facets
-    if (threeD) {
-        val inset = metrics.inset
-        val bevel = metrics.bevel
-        val span = metrics.bevelSpan
-
-        drawRect(SpecularWhiteSoft, Offset(px + inset, py + inset), Size(span, bevel))
-        drawRect(BevelShadow, Offset(px + inset, py + cellSize - inset - bevel), Size(span, bevel))
-        drawRect(BevelShadow, Offset(px + cellSize - inset - bevel, py + inset), Size(bevel, span))
-    }
-
-    // Subtle dark boundary stroke
-    drawRoundRect(
-        color = CellBorder,
-        topLeft = Offset(px + metrics.pad, py + metrics.pad),
-        size = Size(metrics.innerSize, metrics.innerSize),
-        cornerRadius = metrics.cornerRadius,
-        style = Stroke(width = 0.8f)
-    )
 }
 
-/**
- * Calculates ghost piece landing position using fast indexed loops (zero IntRange allocation).
- */
+private fun DrawScope.drawLineClearFx(
+    clearedRows: List<Int>,
+    progress: Float,
+    clearFx: ClearFxOption,
+    cellSize: Float,
+    boardW: Float,
+    photoSensitivity: Boolean
+) {
+    if (clearedRows.isEmpty() || progress <= 0f || progress >= 1f) return
+    val fade = (1f - progress).coerceIn(0f, 1f)
+    val safeMult = if (photoSensitivity) 0.42f else 1f
+
+    for (rowIdx in clearedRows) {
+        val yTop = rowIdx * cellSize
+        val yMid = yTop + cellSize * 0.5f
+
+        when (clearFx) {
+            ClearFxOption.Classic -> {
+                drawRect(
+                    color = Color.White,
+                    alpha = 0.65f * fade * safeMult,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+            }
+            ClearFxOption.Starburst -> {
+                drawRect(
+                    color = Color(0xFFFFE57F),
+                    alpha = 0.34f * fade * safeMult,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+                val sparkCount = 12
+                for (i in 0 until sparkCount) {
+                    val baseX = (i + 0.5f) / sparkCount * boardW
+                    val angle = (i * 1.17f + rowIdx * 0.7f)
+                    val spread = progress * cellSize * (1.2f + (i % 3) * 0.35f)
+                    val sx = baseX + cos(angle) * spread * 0.6f
+                    val sy = yMid + sin(angle) * spread * 0.85f
+                    val r = (cellSize * (0.14f + 0.08f * (i % 2)) * fade).coerceAtLeast(1f)
+                    val color = if (i % 2 == 0) Color(0xFFFFF4B8) else Color(0xFF9DEFFF)
+                    drawCircle(color, radius = r, center = Offset(sx, sy), alpha = fade * safeMult)
+                }
+            }
+            ClearFxOption.PrismWave -> {
+                val sweepX = boardW * (-0.25f + progress * 1.5f)
+                val bandW = boardW * 0.55f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = PrismColors,
+                        startX = sweepX - bandW * 0.5f,
+                        endX = sweepX + bandW * 0.5f
+                    ),
+                    alpha = 0.72f * fade * safeMult,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(0f, yMid),
+                    end = Offset(boardW, yMid),
+                    strokeWidth = (cellSize * 0.22f * fade).coerceAtLeast(1f),
+                    alpha = 0.65f * fade * safeMult
+                )
+            }
+            ClearFxOption.SupernovaRing -> {
+                val ringCenters = 3
+                for (i in 0 until ringCenters) {
+                    val cx = (i + 0.5f) / ringCenters * boardW
+                    val maxR = boardW * 0.26f
+                    val r = maxR * (0.2f + progress * 0.8f)
+                    drawCircle(
+                        color = if (i == 1) Color(0xFFFFE57F) else Color(0xFFBA9BFF),
+                        radius = r,
+                        center = Offset(cx, yMid),
+                        alpha = fade * 0.85f * safeMult,
+                        style = Stroke(width = (cellSize * 0.16f * fade).coerceAtLeast(1.2f))
+                    )
+                }
+                drawRect(
+                    color = Color(0xFFEBD9FF),
+                    alpha = 0.25f * fade * safeMult,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+            }
+            ClearFxOption.RetroBlink -> {
+                // Classic 1989 4-line blink erase bar (smooth fade under photo sensitivity)
+                val blink = if (photoSensitivity) {
+                    fade * 0.55f
+                } else {
+                    if (((progress * 5f).toInt() % 2) == 0) 0.92f * fade else 0.22f * fade
+                }
+                drawRect(
+                    color = DMG_LIGHTEST,
+                    alpha = blink,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+                drawRect(
+                    color = DMG_DARKEST,
+                    alpha = blink * 0.55f,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize),
+                    style = Stroke(width = (cellSize * 0.14f).coerceAtLeast(1.5f))
+                )
+            }
+            ClearFxOption.VoidShatter -> {
+                val collapseH = (cellSize * fade).coerceAtLeast(1.5f)
+                val cy = yMid - collapseH * 0.5f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(ABYSSAL_CRIMSON, Color(0xFF150410), QUANTUM_CYAN)
+                    ),
+                    alpha = 0.85f * fade * safeMult,
+                    topLeft = Offset(0f, cy),
+                    size = Size(boardW, collapseH)
+                )
+                val shardCount = 10
+                for (i in 0 until shardCount) {
+                    val sx = (i + 0.5f) / shardCount * boardW
+                    val dir = if (i % 2 == 0) -1f else 1f
+                    val sy = yMid + dir * progress * cellSize * (1.1f + (i % 3) * 0.3f)
+                    val sSize = (cellSize * 0.22f * fade).coerceAtLeast(1.5f)
+                    drawRect(
+                        color = if (i % 2 == 0) ABYSSAL_CRIMSON else QUANTUM_CYAN,
+                        topLeft = Offset(sx - sSize * 0.5f, sy - sSize * 0.5f),
+                        size = Size(sSize, sSize),
+                        alpha = fade * safeMult
+                    )
+                }
+            }
+            ClearFxOption.GlitchCollapse -> {
+                // RGB scanline tear (calm gradient fade if photoSensitivity is enabled)
+                val shift = if (photoSensitivity) 0f else sin(progress * 26f) * cellSize * 0.65f * fade
+                val bandH = (cellSize * 0.28f).coerceAtLeast(2f)
+                drawRect(
+                    color = ABYSSAL_CRIMSON,
+                    alpha = 0.78f * fade * safeMult,
+                    topLeft = Offset(shift, yTop + cellSize * 0.08f),
+                    size = Size(boardW, bandH)
+                )
+                drawRect(
+                    color = Color.White,
+                    alpha = 0.72f * fade * safeMult,
+                    topLeft = Offset(-shift * 0.5f, yMid - bandH * 0.5f),
+                    size = Size(boardW, bandH)
+                )
+                drawRect(
+                    color = QUANTUM_CYAN,
+                    alpha = 0.78f * fade * safeMult,
+                    topLeft = Offset(-shift, yTop + cellSize * 0.64f),
+                    size = Size(boardW, bandH)
+                )
+            }
+            ClearFxOption.MeteorShower -> {
+                val count = 6
+                for (i in 0 until count) {
+                    val sx = ((i + 0.5f) / count * boardW) + progress * cellSize * 1.4f
+                    val sy = yMid - progress * cellSize * 0.8f
+                    val color = if (i % 2 == 0) Color(0xFFFFE57F) else Color(0xFF5DE6FF)
+                    drawLine(
+                        color = color,
+                        start = Offset(sx - cellSize * 0.9f, sy + cellSize * 0.5f),
+                        end = Offset(sx, sy),
+                        strokeWidth = (cellSize * 0.16f * fade).coerceAtLeast(1.4f),
+                        cap = StrokeCap.Round,
+                        alpha = fade * 0.92f * safeMult
+                    )
+                    drawCircle(Color.White, (cellSize * 0.11f * fade).coerceAtLeast(1.2f), Offset(sx, sy), alpha = fade * safeMult)
+                }
+            }
+            ClearFxOption.SingularityImplosion -> {
+                val center = Offset(boardW * 0.5f, yMid)
+                val maxR = boardW * 0.45f
+                val r1 = (maxR * (1f - progress * 0.82f)).coerceAtLeast(2f)
+                val r2 = (maxR * 0.65f * (1f - progress * 0.75f)).coerceAtLeast(1.5f)
+                drawRect(
+                    color = Color(0xFF0A020E),
+                    alpha = 0.45f * fade * safeMult,
+                    topLeft = Offset(0f, yTop),
+                    size = Size(boardW, cellSize)
+                )
+                drawCircle(ABYSSAL_CRIMSON, r1, center, alpha = fade * 0.85f * safeMult, style = Stroke(width = (cellSize * 0.15f).coerceAtLeast(1.5f)))
+                drawCircle(QUANTUM_CYAN, r2, center, alpha = fade * 0.90f * safeMult, style = Stroke(width = (cellSize * 0.11f).coerceAtLeast(1.2f)))
+            }
+            ClearFxOption.Glitched -> {
+                val shift = if (photoSensitivity) 0f else sin(progress * 32f) * cellSize * 0.55f * fade
+                drawRect(
+                    color = GLITCH_CYAN,
+                    alpha = 0.34f * fade * safeMult,
+                    topLeft = Offset(shift * 0.6f, yTop + cellSize * 0.08f),
+                    size = Size(boardW, cellSize * 0.32f)
+                )
+                drawRect(
+                    color = GLITCH_CRIMSON,
+                    alpha = 0.34f * fade * safeMult,
+                    topLeft = Offset(-shift * 0.6f, yTop + cellSize * 0.56f),
+                    size = Size(boardW, cellSize * 0.32f)
+                )
+                val unit = (cellSize * 0.10f).coerceAtLeast(1.2f)
+                val cols = 10
+                for (i in 0 until cols) {
+                    val gx = (i + 0.25f) / cols * boardW + (if (i % 2 == 0) shift * 0.35f else -shift * 0.35f)
+                    val gy = yTop + cellSize * 0.22f + (if (i % 2 == 0) -progress else progress) * cellSize * 0.38f
+                    val glyph = if ((i + rowIdx) % 2 == 0) {
+                        ARCADE_BINARY_GLYPHS[i and 1]
+                    } else {
+                        ARCADE_ALPHA_GLYPHS[(i + rowIdx) % ARCADE_ALPHA_GLYPHS.size]
+                    }
+                    val color = when (i % 3) {
+                        0 -> GLITCH_CYAN
+                        1 -> GLITCH_GREEN
+                        else -> GLITCH_CRIMSON
+                    }
+                    drawArcadeGlyph(glyph, gx, gy, unit, unit, color, alpha = fade * safeMult)
+                }
+            }
+        }
+    }
+}
+
 private fun calculateGhostY(
     board: List<List<PieceType?>>,
     piece: ActivePiece
@@ -273,9 +1383,16 @@ fun CosmicBoardCanvas(
     currentPiece: ActivePiece?,
     threeD: Boolean,
     photoSensitivity: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    blockSkinId: String = BlockSkinOption.Classic.id,
+    ghostStyleId: String = GhostStyleOption.Classic.id,
+    clearFxId: String = ClearFxOption.Classic.id,
+    lastClearedRows: List<Int> = emptyList()
 ) {
-    // Keep as State<Float> so pulse animation ticks NEVER recompose the board Composable.
+    val blockSkin = remember(blockSkinId) { BlockSkinOption.fromId(blockSkinId) }
+    val ghostStyle = remember(ghostStyleId) { GhostStyleOption.fromId(ghostStyleId) }
+    val clearFx = remember(clearFxId) { ClearFxOption.fromId(clearFxId) }
+
     val ghostPulseState = if (photoSensitivity) {
         null
     } else {
@@ -291,7 +1408,17 @@ fun CosmicBoardCanvas(
         )
     }
 
-    // Recompute ghost landing only when board or active piece actually changes
+    val clearProgress = remember { Animatable(1f) }
+    LaunchedEffect(lastClearedRows) {
+        if (lastClearedRows.isNotEmpty()) {
+            clearProgress.snapTo(0.02f)
+            clearProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
     val ghostY = remember(board, currentPiece) {
         if (currentPiece != null) calculateGhostY(board, currentPiece) else -1
     }
@@ -353,7 +1480,6 @@ fun CosmicBoardCanvas(
                             }
                         }
 
-                        // Cybernetic corner accents
                         drawLine(bracketColor, Offset(3f, 3f), Offset(3f + bracketLen, 3f), strokeW, StrokeCap.Round)
                         drawLine(bracketColor, Offset(3f, 3f), Offset(3f, 3f + bracketLen), strokeW, StrokeCap.Round)
                         drawLine(bracketColor, Offset(boardW - 3f, 3f), Offset(boardW - 3f - bracketLen, 3f), strokeW, StrokeCap.Round)
@@ -365,7 +1491,7 @@ fun CosmicBoardCanvas(
                     }
                 }
         ) {
-            // LAYER 1: Locked blocks (cached in its own RenderNode; 0 redraws while active piece falls/moves/pulses!)
+            // LAYER 1: Locked blocks
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -387,32 +1513,59 @@ fun CosmicBoardCanvas(
                                 cellSize = cellSize,
                                 metrics = metrics,
                                 threeD = threeD,
-                                photoSensitivity = photoSensitivity
+                                photoSensitivity = photoSensitivity,
+                                blockSkin = blockSkin
                             )
                         }
                     }
                 }
             }
 
-            // LAYER 2: Falling active piece + ghost landing silhouette
+            // LAYER 2: Falling active piece + ghost landing silhouette + clear FX
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer()
             ) {
-                if (currentPiece == null) return@Canvas
                 val cellSize = minOf(size.width / BOARD_WIDTH, size.height / BOARD_HEIGHT)
                 val metrics = CellMetrics.forCellSize(cellSize)
-                val pulse = ghostPulseState?.value ?: 1f
-                val matrix = currentPiece.matrix
-                val mRows = matrix.size
 
-                // Draw ghost silhouette
-                if (ghostY > currentPiece.y) {
+                if (currentPiece != null) {
+                    val pulse = ghostPulseState?.value ?: 1f
+                    val matrix = currentPiece.matrix
+                    val mRows = matrix.size
+
+                    if (ghostY > currentPiece.y) {
+                        for (y in 0 until mRows) {
+                            val row = matrix[y]
+                            val mCols = row.size
+                            val drawY = ghostY + y
+                            if (drawY >= 0) {
+                                for (x in 0 until mCols) {
+                                    if (row[x] != 0) {
+                                        drawCosmicCell(
+                                            pieceType = currentPiece.type,
+                                            col = (currentPiece.x + x).toFloat(),
+                                            row = drawY.toFloat(),
+                                            cellSize = cellSize,
+                                            metrics = metrics,
+                                            threeD = false,
+                                            photoSensitivity = photoSensitivity,
+                                            blockSkin = blockSkin,
+                                            ghostStyle = ghostStyle,
+                                            isGhost = true,
+                                            ghostPulse = pulse
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     for (y in 0 until mRows) {
                         val row = matrix[y]
                         val mCols = row.size
-                        val drawY = ghostY + y
+                        val drawY = currentPiece.y + y
                         if (drawY >= 0) {
                             for (x in 0 until mCols) {
                                 if (row[x] != 0) {
@@ -422,10 +1575,9 @@ fun CosmicBoardCanvas(
                                         row = drawY.toFloat(),
                                         cellSize = cellSize,
                                         metrics = metrics,
-                                        threeD = false,
+                                        threeD = threeD,
                                         photoSensitivity = photoSensitivity,
-                                        isGhost = true,
-                                        ghostPulse = pulse
+                                        blockSkin = blockSkin
                                     )
                                 }
                             }
@@ -433,26 +1585,15 @@ fun CosmicBoardCanvas(
                     }
                 }
 
-                // Draw active piece
-                for (y in 0 until mRows) {
-                    val row = matrix[y]
-                    val mCols = row.size
-                    val drawY = currentPiece.y + y
-                    if (drawY >= 0) {
-                        for (x in 0 until mCols) {
-                            if (row[x] != 0) {
-                                drawCosmicCell(
-                                    pieceType = currentPiece.type,
-                                    col = (currentPiece.x + x).toFloat(),
-                                    row = drawY.toFloat(),
-                                    cellSize = cellSize,
-                                    metrics = metrics,
-                                    threeD = threeD,
-                                    photoSensitivity = photoSensitivity
-                                )
-                            }
-                        }
-                    }
+                if (lastClearedRows.isNotEmpty() && clearProgress.value < 1f) {
+                    drawLineClearFx(
+                        clearedRows = lastClearedRows,
+                        progress = clearProgress.value,
+                        clearFx = clearFx,
+                        cellSize = cellSize,
+                        boardW = cellSize * BOARD_WIDTH,
+                        photoSensitivity = photoSensitivity
+                    )
                 }
             }
         }
@@ -464,8 +1605,11 @@ fun NextPieceCanvas(
     nextPiece: ActivePiece?,
     threeD: Boolean,
     photoSensitivity: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    blockSkinId: String = BlockSkinOption.Classic.id,
+    dimmed: Boolean = false
 ) {
+    val blockSkin = remember(blockSkinId) { BlockSkinOption.fromId(blockSkinId) }
     Box(
         modifier = modifier
             .aspectRatio(1f)
@@ -479,15 +1623,19 @@ fun NextPieceCanvas(
             )
             .padding(4.dp)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (dimmed) 0.42f else 1f }
+        ) {
             val piece = nextPiece ?: return@Canvas
-            val matrix = piece.matrix
-            val cellSize = minOf(size.width / 4f, size.height / 4f)
+            val matrix = piece.type.previewMatrix
+            val cellSize = minOf(size.width / 4f, size.height / 3f)
             val metrics = CellMetrics.forCellSize(cellSize)
             val mRows = matrix.size
             val mCols = matrix[0].size
-            val ox = (4f - mCols) / 2f
-            val oy = (4f - mRows) / 2f
+            val ox = (size.width - mCols * cellSize) * 0.5f / cellSize
+            val oy = (size.height - mRows * cellSize) * 0.5f / cellSize
 
             for (y in 0 until mRows) {
                 val row = matrix[y]
@@ -501,7 +1649,8 @@ fun NextPieceCanvas(
                             cellSize = cellSize,
                             metrics = metrics,
                             threeD = threeD,
-                            photoSensitivity = photoSensitivity
+                            photoSensitivity = photoSensitivity,
+                            blockSkin = blockSkin
                         )
                     }
                 }
@@ -509,3 +1658,169 @@ fun NextPieceCanvas(
         }
     }
 }
+
+@Composable
+fun BlockSkinPreviewSwatch(
+    skin: BlockSkinOption,
+    photoSensitivity: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val cellSize = minOf(size.width / 4f, size.height / 2f)
+        val metrics = CellMetrics.forCellSize(cellSize)
+        val ox = (size.width - cellSize * 4f) * 0.5f / cellSize
+        val oy = (size.height - cellSize * 2f) * 0.5f / cellSize
+        // Mini T + S-like multi-color showcase row
+        drawCosmicCell(PieceType.T, ox + 1f, oy + 0f, cellSize, metrics, threeD = true, photoSensitivity = photoSensitivity, blockSkin = skin)
+        drawCosmicCell(PieceType.I, ox + 0f, oy + 1f, cellSize, metrics, threeD = true, photoSensitivity = photoSensitivity, blockSkin = skin)
+        drawCosmicCell(PieceType.T, ox + 1f, oy + 1f, cellSize, metrics, threeD = true, photoSensitivity = photoSensitivity, blockSkin = skin)
+        drawCosmicCell(PieceType.O, ox + 2f, oy + 1f, cellSize, metrics, threeD = true, photoSensitivity = photoSensitivity, blockSkin = skin)
+        drawCosmicCell(PieceType.Z, ox + 3f, oy + 1f, cellSize, metrics, threeD = true, photoSensitivity = photoSensitivity, blockSkin = skin)
+    }
+}
+
+@Composable
+fun GhostStylePreviewSwatch(
+    ghostStyle: GhostStyleOption,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val cellSize = minOf(size.width / 3f, size.height / 2f)
+        val metrics = CellMetrics.forCellSize(cellSize)
+        val ox = (size.width - cellSize * 3f) * 0.5f
+        val oy = (size.height - cellSize * 2f) * 0.5f
+        val p = cellPaletteForSkin(PieceType.I, BlockSkinOption.Classic)
+        drawGhostCell(p, ghostStyle, ox + cellSize, oy, cellSize, metrics, 1f)
+        drawGhostCell(p, ghostStyle, ox, oy + cellSize, cellSize, metrics, 1f)
+        drawGhostCell(p, ghostStyle, ox + cellSize, oy + cellSize, cellSize, metrics, 1f)
+        drawGhostCell(p, ghostStyle, ox + cellSize * 2f, oy + cellSize, cellSize, metrics, 1f)
+    }
+}
+
+@Composable
+fun ClearFxPreviewSwatch(
+    clearFx: ClearFxOption,
+    photoSensitivity: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val cellSize = size.height * 0.72f
+        val yMid = size.height * 0.5f
+        val yTop = yMid - cellSize * 0.5f
+        when (clearFx) {
+            ClearFxOption.Classic -> {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.7f),
+                    topLeft = Offset(size.width * 0.08f, yTop + cellSize * 0.18f),
+                    size = Size(size.width * 0.84f, cellSize * 0.64f),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+            }
+            ClearFxOption.Starburst -> {
+                for (i in 0..6) {
+                    val cx = size.width * (0.14f + i * 0.12f)
+                    val cy = yMid + if (i % 2 == 0) -4f else 4f
+                    val r = (cellSize * (if (i % 2 == 0) 0.22f else 0.14f))
+                    drawCircle(
+                        color = if (i % 2 == 0) Color(0xFFFFEC8B) else Color(0xFF9DEFFF),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        alpha = if (photoSensitivity) 0.55f else 0.92f
+                    )
+                }
+            }
+            ClearFxOption.PrismWave -> {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(PrismColors),
+                    topLeft = Offset(size.width * 0.06f, yTop + cellSize * 0.2f),
+                    size = Size(size.width * 0.88f, cellSize * 0.6f),
+                    cornerRadius = CornerRadius(cellSize * 0.3f, cellSize * 0.3f),
+                    alpha = if (photoSensitivity) 0.55f else 0.92f
+                )
+            }
+            ClearFxOption.SupernovaRing -> {
+                for (i in 0..2) {
+                    val cx = size.width * (0.24f + i * 0.26f)
+                    drawCircle(
+                        color = if (i == 1) Color(0xFFFFE57F) else Color(0xFFBA9BFF),
+                        radius = cellSize * 0.42f,
+                        center = Offset(cx, yMid),
+                        style = Stroke(width = 2.6f),
+                        alpha = if (photoSensitivity) 0.55f else 0.92f
+                    )
+                }
+            }
+            ClearFxOption.RetroBlink -> {
+                val segW = size.width * 0.18f
+                for (i in 0..3) {
+                    val sx = size.width * (0.06f + i * 0.23f)
+                    drawRect(
+                        color = if (i % 2 == 0) DMG_LIGHTEST else DMG_LIGHT,
+                        topLeft = Offset(sx, yTop + cellSize * 0.18f),
+                        size = Size(segW, cellSize * 0.64f)
+                    )
+                    drawRect(
+                        color = DMG_DARKEST,
+                        topLeft = Offset(sx, yTop + cellSize * 0.18f),
+                        size = Size(segW, cellSize * 0.64f),
+                        style = Stroke(width = 2f)
+                    )
+                }
+            }
+            ClearFxOption.VoidShatter -> {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(listOf(ABYSSAL_CRIMSON, Color(0xFF150410), QUANTUM_CYAN)),
+                    topLeft = Offset(size.width * 0.06f, yTop + cellSize * 0.22f),
+                    size = Size(size.width * 0.88f, cellSize * 0.56f),
+                    cornerRadius = CornerRadius(4f, 4f),
+                    alpha = if (photoSensitivity) 0.60f else 0.94f
+                )
+                for (i in 0..4) {
+                    val sx = size.width * (0.14f + i * 0.18f)
+                    val sy = yMid + if (i % 2 == 0) -cellSize * 0.34f else cellSize * 0.34f
+                    drawRect(
+                        color = if (i % 2 == 0) ABYSSAL_CRIMSON else QUANTUM_CYAN,
+                        topLeft = Offset(sx - 3f, sy - 3f),
+                        size = Size(6f, 6f),
+                        alpha = if (photoSensitivity) 0.55f else 0.92f
+                    )
+                }
+            }
+            ClearFxOption.GlitchCollapse -> {
+                val bandH = (cellSize * 0.24f).coerceAtLeast(2f)
+                drawRect(ABYSSAL_CRIMSON, Offset(size.width * 0.12f, yTop + cellSize * 0.08f), Size(size.width * 0.78f, bandH), alpha = if (photoSensitivity) 0.5f else 0.92f)
+                drawRect(Color.White, Offset(size.width * 0.06f, yMid - bandH * 0.5f), Size(size.width * 0.88f, bandH), alpha = if (photoSensitivity) 0.5f else 0.88f)
+                drawRect(QUANTUM_CYAN, Offset(size.width * 0.16f, yTop + cellSize * 0.68f), Size(size.width * 0.76f, bandH), alpha = if (photoSensitivity) 0.5f else 0.92f)
+            }
+            ClearFxOption.MeteorShower -> {
+                for (i in 0..3) {
+                    val sx = size.width * (0.22f + i * 0.20f)
+                    val sy = yMid + if (i % 2 == 0) -cellSize * 0.14f else cellSize * 0.14f
+                    val col = if (i % 2 == 0) Color(0xFFFFE57F) else Color(0xFF5DE6FF)
+                    drawLine(col, Offset(sx - 18f, sy + 9f), Offset(sx, sy), 2.8f, StrokeCap.Round, alpha = if (photoSensitivity) 0.55f else 0.92f)
+                    drawCircle(Color.White, 2.5f, Offset(sx, sy), alpha = if (photoSensitivity) 0.55f else 0.95f)
+                }
+            }
+            ClearFxOption.SingularityImplosion -> {
+                val c = Offset(size.width * 0.5f, yMid)
+                drawCircle(ABYSSAL_CRIMSON, cellSize * 0.44f, c, style = Stroke(2.4f), alpha = if (photoSensitivity) 0.55f else 0.92f)
+                drawCircle(QUANTUM_CYAN, cellSize * 0.26f, c, style = Stroke(2.0f), alpha = if (photoSensitivity) 0.55f else 0.92f)
+                drawCircle(Color.Black, cellSize * 0.12f, c)
+            }
+            ClearFxOption.Glitched -> {
+                val unit = (cellSize * 0.13f).coerceAtLeast(1.6f)
+                val a = if (photoSensitivity) 0.55f else 0.92f
+                drawRect(GLITCH_CYAN.copy(alpha = 0.26f), Offset(size.width * 0.06f, yTop + cellSize * 0.12f), Size(size.width * 0.86f, cellSize * 0.30f))
+                drawRect(GLITCH_CRIMSON.copy(alpha = 0.26f), Offset(size.width * 0.10f, yTop + cellSize * 0.54f), Size(size.width * 0.84f, cellSize * 0.30f))
+                val glyphs = arrayOf(ARCADE_GLYPH_1, ARCADE_GLYPH_0, ARCADE_GLYPH_A, ARCADE_GLYPH_B, ARCADE_GLYPH_C)
+                val cols = arrayOf(GLITCH_GREEN, GLITCH_CYAN, Color.White, GLITCH_CRIMSON, GLITCH_GREEN)
+                for (i in glyphs.indices) {
+                    val gx = size.width * (0.12f + i * 0.17f)
+                    val gy = yMid - unit * 2.5f
+                    drawArcadeGlyph(glyphs[i], gx, gy, unit, unit, cols[i], alpha = a)
+                }
+            }
+        }
+    }
+}
+

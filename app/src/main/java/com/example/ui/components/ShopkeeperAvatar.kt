@@ -21,8 +21,12 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,15 +60,29 @@ import kotlin.random.Random
 private val SmoothEase = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
 /**
+ * Matching illustrated pose frames using strictly the shopkeeper's own two galaxy paws.
+ * Frames marked supportsNormalFaceOverlay=true share exact pixel-matched eyes/mouth with NORMAL.
+ */
+private enum class ShopkeeperPose(
+    val drawableRes: Int,
+    val supportsNormalFaceOverlay: Boolean
+) {
+    NORMAL(R.drawable.img_shopkeeper_normal, true),
+    IDLE_BORED(R.drawable.img_shopkeeper_idle_bored, false),
+    ARMS_FOLDED(R.drawable.img_shopkeeper_arms_folded, false),
+    GESTURE(R.drawable.img_shopkeeper_gesture, true),
+    PRESENT(R.drawable.img_shopkeeper_present, true),
+    SIGH(R.drawable.img_shopkeeper_sigh, false)
+}
+
+/**
  * Interactive, calm & smooth shopkeeper portrait framed behind a polished walnut-and-brass
  * cosmic shop counter:
- * - Fully animated gestures for all 11 action texts (* The shopkeeper ...)
- * - Expressive eyebrow, eye, and posture shifts matching voice line emotions (annoyed, curious, happy)
- * - Rhythmic idle bored pose: left paw propping cheek/jaw + right paw tapping counter with golden ripples
- * - Zero bouncing, snappy scale pops, or sliced-edge clipping artifacts
- * - Pixel-measured eye & blink masks keeping sclera 100% pure crisp white
+ * - Smoothly crossfades between pixel-matched illustrated pose frames using his own real hands
+ * - Zero extra drawn vector arms/hands and zero bouncing or clipping artifacts
+ * - Pixel-measured eye & blink masks keeping sclera 100% pure crisp white on compatible frames
  * - Slow serene breathing torso & gentle sway behind the stationary counter rail
- * - Smooth blinking, mood-based resting squint, delicate glasses sheen, and warm lantern glow
+ * - Smooth blinking, glasses sheen, warm lantern glow, sigh puff, and sparkle accents
  * - Talking mouth strictly synced to real-time speech audio RMS (never during `* narration`)
  */
 @Composable
@@ -324,36 +342,93 @@ fun ShopkeeperAvatar(
         label = "happy_brows"
     )
 
-    // Interaction timer for idle bored pose
-    val lastInteractionTime = remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    // Interaction timer for idle bored pose (crossfades smoothly into img_shopkeeper_idle_bored)
+    val lastInteractionTime = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(reactionToken, isSpeaking, dialogueText, actionToken) {
         lastInteractionTime.longValue = System.currentTimeMillis()
     }
 
-    val isIdleBored = remember { androidx.compose.runtime.mutableStateOf(false) }
-    LaunchedEffect(photoSensitivity) {
-        if (photoSensitivity) return@LaunchedEffect
+    val isIdleBored = remember { mutableStateOf(false) }
+    LaunchedEffect(photoSensitivity, isSpeaking, activeAction) {
+        if (photoSensitivity) {
+            isIdleBored.value = false
+            return@LaunchedEffect
+        }
+        if (isSpeaking || activeAction != ShopkeeperAction.NONE) {
+            isIdleBored.value = false
+            return@LaunchedEffect
+        }
         while (true) {
-            delay(500L)
             val elapsed = System.currentTimeMillis() - lastInteractionTime.longValue
-            isIdleBored.value = elapsed >= 3000L && !isSpeaking && activeAction == ShopkeeperAction.NONE
+            isIdleBored.value = elapsed >= 3500L
+            delay(300L)
         }
     }
 
     val idleProgressState = animateFloatAsState(
         targetValue = if (isIdleBored.value) 1f else 0f,
-        animationSpec = tween(700, easing = SmoothEase),
-        label = "idle_bored_hand"
+        animationSpec = tween(if (photoSensitivity) 0 else 520, easing = SmoothEase),
+        label = "idle_bored_pose"
     )
 
-    // Mood-based resting eyelid posture
+    // Choose the matching illustrated pose frame (strictly using his real two galaxy paws)
+    val targetPose = when {
+        activeAction == ShopkeeperAction.FOLDS_ARMS -> ShopkeeperPose.ARMS_FOLDED
+        activeAction == ShopkeeperAction.SIGHS -> ShopkeeperPose.SIGH
+        activeAction == ShopkeeperAction.GESTURES_THEME ||
+            activeAction == ShopkeeperAction.STRAIGHTENS_STAND -> ShopkeeperPose.GESTURE
+        activeAction == ShopkeeperAction.HANDS_OVER_THEME -> ShopkeeperPose.PRESENT
+        isIdleBored.value && activeAction == ShopkeeperAction.NONE -> ShopkeeperPose.IDLE_BORED
+        else -> ShopkeeperPose.NORMAL
+    }
+
+    // Opaque base + fading incoming layer guarantees 100% solid coverage (zero crossfade darkening)
+    var basePose by remember { mutableStateOf(targetPose) }
+    var incomingPose by remember { mutableStateOf(targetPose) }
+    val poseTransition = remember { Animatable(1f) }
+    LaunchedEffect(targetPose, photoSensitivity) {
+        if (targetPose == incomingPose) return@LaunchedEffect
+        basePose = if (poseTransition.value >= 0.5f) incomingPose else basePose
+        incomingPose = targetPose
+        if (photoSensitivity) {
+            poseTransition.snapTo(1f)
+            basePose = targetPose
+        } else {
+            poseTransition.snapTo(0f)
+            val durationMs = when {
+                targetPose == ShopkeeperPose.IDLE_BORED -> 560
+                basePose == ShopkeeperPose.IDLE_BORED -> 440
+                else -> 380
+            }
+            poseTransition.animateTo(1f, tween(durationMs, easing = SmoothEase))
+            basePose = targetPose
+        }
+    }
+
+    // Preload all 6 matching pose painters so transitions never stall on first decode
+    val normalPainter = painterResource(id = R.drawable.img_shopkeeper_normal)
+    val idleBoredPainter = painterResource(id = R.drawable.img_shopkeeper_idle_bored)
+    val armsFoldedPainter = painterResource(id = R.drawable.img_shopkeeper_arms_folded)
+    val gesturePainter = painterResource(id = R.drawable.img_shopkeeper_gesture)
+    val presentPainter = painterResource(id = R.drawable.img_shopkeeper_present)
+    val sighPainter = painterResource(id = R.drawable.img_shopkeeper_sigh)
+    val posePainter: (ShopkeeperPose) -> androidx.compose.ui.graphics.painter.Painter = { pose ->
+        when (pose) {
+            ShopkeeperPose.NORMAL -> normalPainter
+            ShopkeeperPose.IDLE_BORED -> idleBoredPainter
+            ShopkeeperPose.ARMS_FOLDED -> armsFoldedPainter
+            ShopkeeperPose.GESTURE -> gesturePainter
+            ShopkeeperPose.PRESENT -> presentPainter
+            ShopkeeperPose.SIGH -> sighPainter
+        }
+    }
+
+    // Mood-based resting eyelid posture (applied on NORMAL/GESTURE/PRESENT compatible faces)
     val reactionSquint = remember { Animatable(0f) }
     val baseSquint = when {
-        activeAction == ShopkeeperAction.SIGHS -> 0.44f
-        isAnnoyed -> 0.35f
-        isPeeved -> 0.22f
-        isIdleBored.value -> 0.28f
-        isHappy -> 0.14f
+        isAnnoyed -> 0.30f
+        isPeeved -> 0.18f
+        isHappy -> 0.12f
         else -> 0f
     }
     val squintState = animateFloatAsState(
@@ -494,17 +569,15 @@ fun ShopkeeperAvatar(
                         if (!photoSensitivity) {
                             val t = animTimeSec.floatValue
                             val idleProg = idleProgressState.value
-                            val swayDamp = (if (isSpeaking) 0.25f else 1f) * (1f - idleProg * 0.85f)
+                            val swayDamp = (if (isSpeaking) 0.25f else 1f) * (1f - idleProg * 0.6f)
                             val breathWave = sin(t * 1.15f)
                             val swayWave = sin(t * 0.42f + 0.7f)
                             val baseScale = 1.022f
 
-                            // Idle bored head posture resting on propped hand
-                            val idleTilt = -3.4f * idleProg
-                            val idleShiftX = -4.5f * idleProg
-                            val idleShiftY = 3.2f * idleProg
+                            // Subtle calm head tilt when resting cheek on his real paw
+                            val idleTilt = -0.55f * idleProg
 
-                            // Action-specific head motion
+                            // Action-specific smooth posture motion (no bouncy pops)
                             var actionTilt = 0f
                             var actionShiftX = 0f
                             var actionShiftY = 0f
@@ -513,150 +586,323 @@ fun ShopkeeperAvatar(
                             val ap = actionProgress.value
                             when (activeAction) {
                                 ShopkeeperAction.LOOKS_UP -> {
-                                    actionShiftY = (1f - ap) * 14f
+                                    actionShiftY = (1f - ap) * 12f
                                 }
                                 ShopkeeperAction.SLOWLY_LOOKS_UP -> {
-                                    actionShiftY = (1f - ap) * 18f
+                                    actionShiftY = (1f - ap) * 16f
                                 }
                                 ShopkeeperAction.SIGHS -> {
-                                    if (ap < 0.38f) {
-                                        val inNorm = ap / 0.38f
-                                        actionScaleY = inNorm * 0.025f
-                                        actionShiftY = -inNorm * 6f
+                                    if (ap < 0.35f) {
+                                        val inNorm = ap / 0.35f
+                                        actionScaleY = inNorm * 0.022f
+                                        actionShiftY = -inNorm * 5f
                                     } else {
-                                        val outNorm = ((ap - 0.38f) / 0.62f).coerceIn(0f, 1f)
-                                        actionScaleY = (1f - outNorm) * 0.025f - outNorm * 0.015f
-                                        actionShiftY = -6f + outNorm * 16f
-                                        actionTilt = outNorm * 1.6f
+                                        val outNorm = ((ap - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                        actionScaleY = (1f - outNorm) * 0.022f - outNorm * 0.014f
+                                        actionShiftY = -5f + outNorm * 13f
+                                        actionTilt = outNorm * 1.2f
                                     }
                                 }
                                 ShopkeeperAction.WATCHES -> {
-                                    actionTilt = -2.6f * sin(ap * PI.toFloat())
+                                    actionTilt = -2.2f * sin(ap * PI.toFloat())
                                 }
                                 ShopkeeperAction.SMILES -> {
-                                    actionTilt = 1.8f * sin(ap * PI.toFloat())
-                                    actionShiftY = -3f * sin(ap * PI.toFloat())
+                                    actionTilt = 1.4f * sin(ap * PI.toFloat())
+                                    actionShiftY = -2.5f * sin(ap * PI.toFloat())
                                 }
                                 ShopkeeperAction.CHECKS_PRICE -> {
                                     val turn = sin(ap * PI.toFloat())
-                                    actionShiftX = turn * 6f
-                                    actionTilt = turn * 1.2f
+                                    actionShiftX = turn * 5.5f
+                                    actionTilt = turn * 1.0f
                                 }
                                 ShopkeeperAction.STRAIGHTENS_STAND -> {
                                     val lean = sin(ap * PI.toFloat())
-                                    actionShiftX = lean * 8f
-                                    actionShiftY = lean * 4f
+                                    actionShiftX = lean * 5f
+                                    actionShiftY = lean * 2f
                                 }
                                 ShopkeeperAction.FOLDS_ARMS -> {
-                                    actionTilt = 1.8f * ap
-                                    actionShiftY = -2f * ap
+                                    actionTilt = 1.2f * ap
+                                    actionShiftY = -1.5f * ap
                                 }
                                 ShopkeeperAction.GESTURES_THEME -> {
                                     val gLean = sin(ap * PI.toFloat())
-                                    actionShiftX = gLean * 5f
+                                    actionShiftX = gLean * 4f
                                 }
                                 ShopkeeperAction.HANDS_OVER_THEME -> {
                                     val hLean = sin(ap * PI.toFloat())
-                                    actionShiftY = hLean * 6f
+                                    actionShiftY = hLean * 5f
                                 }
                                 ShopkeeperAction.LOOKS_AT_STARDUST -> {
                                     val stLean = sin(ap * PI.toFloat())
-                                    actionShiftX = -stLean * 5f
-                                    actionShiftY = stLean * 8f
+                                    actionShiftX = -stLean * 4.5f
+                                    actionShiftY = stLean * 7f
                                 }
                                 ShopkeeperAction.NONE -> Unit
+                            }
+
+                            // Very gentle expressive voice cadence nod across speaking poses
+                            val speakNod = if (isSpeaking) {
+                                smoothMouthOpenState.value * 1.4f
+                            } else {
+                                0f
                             }
 
                             transformOrigin = TransformOrigin(0.5f, 0.96f)
                             scaleX = baseScale + breathWave * 0.004f
                             scaleY = baseScale + breathWave * 0.008f + actionScaleY
                             rotationZ = swayWave * 0.22f * swayDamp + reactionTiltDeg.value + idleTilt + actionTilt
-                            translationX = swayWave * 1.2f * swayDamp + idleShiftX + actionShiftX
-                            translationY = idleShiftY + actionShiftY
+                            translationX = swayWave * 1.2f * swayDamp + actionShiftX
+                            translationY = actionShiftY + speakNod
                         }
                     }
             ) {
+                val shopkeeperDesc = stringResource(R.string.shopkeeper_desc)
+                val transitionVal = poseTransition.value
+
+                // Base solid pose frame (100% opaque — eliminates mid-transition darkening)
                 Image(
-                    painter = painterResource(id = R.drawable.img_shopkeeper_normal),
-                    contentDescription = stringResource(R.string.shopkeeper_desc),
+                    painter = posePainter(basePose),
+                    contentDescription = shopkeeperDesc,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Incoming pose frame dissolving cleanly over the base frame
+                if (incomingPose != basePose && transitionVal > 0.002f) {
+                    Image(
+                        painter = posePainter(incomingPose),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = transitionVal }
+                    )
+                }
+
+                // Ambient shop lantern glow & drifting dust motes behind face details
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer()
                 ) {
+                    if (!photoSensitivity) {
+                        val breath01 = 0.5f + 0.5f * sin(animTimeSec.floatValue * 1.15f)
+                        drawShopLanternAmbience(size.width, size.height, breath01, isPeeved)
+                        drawAmbientMotes(size.width, size.height, animTimeSec.floatValue, ambientMotes, cache = pathCache)
+                    }
+                }
+
+                // Pose-matched face animations across ALL 6 illustrated poses:
+                // - NORMAL/GESTURE/PRESENT: full pure-white-sclera eyes, gaze, blink, mouth, and brows
+                // - IDLE_BORED/ARMS_FOLDED: resting half-lidded eyes kept untouched; smooth blink & flat talking mouth
+                // - SIGH: narrow exasperated slits kept untouched; smooth slit blink & frown talking mouth
+                val bothNormalCompat = basePose.supportsNormalFaceOverlay && incomingPose.supportsNormalFaceOverlay
+                val activeFacePose = if (transitionVal >= 0.5f) incomingPose else basePose
+                val activeFaceAlpha = if (basePose == incomingPose || bothNormalCompat) {
+                    1f
+                } else {
+                    (kotlin.math.abs(transitionVal - 0.5f) * 2f).coerceIn(0f, 1f)
+                }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = activeFaceAlpha }
+                ) {
                     val w = size.width
                     val h = size.height
-                    val t = animTimeSec.floatValue
-                    val breath01 = 0.5f + 0.5f * sin(t * 1.15f)
                     val rawBlink = blinkProgress.value
                     val smoothMouthOpen = smoothMouthOpenState.value
 
-                    if (!photoSensitivity) {
-                        drawShopLanternAmbience(w, h, breath01, isPeeved)
-                        drawAmbientMotes(w, h, t, ambientMotes, cache = pathCache)
-                    }
+                    when (activeFacePose) {
+                        ShopkeeperPose.NORMAL,
+                        ShopkeeperPose.GESTURE,
+                        ShopkeeperPose.PRESENT -> {
+                            val effectiveBlink = maxOf(rawBlink, maxOf(squintState.value, reactionSquint.value))
 
-                    val effectiveBlink = maxOf(rawBlink, maxOf(squintState.value, reactionSquint.value))
+                            if (effectiveBlink < 0.98f) {
+                                drawNormalCleanEyes(
+                                    w = w,
+                                    h = h,
+                                    gazeX = if (photoSensitivity) 0f else gazeX.value,
+                                    gazeY = if (photoSensitivity) 0f else gazeY.value,
+                                    cache = pathCache
+                                )
+                            }
 
-                    if (effectiveBlink < 0.98f) {
-                        drawNormalCleanEyes(
-                            w = w,
-                            h = h,
-                            gazeX = if (photoSensitivity) 0f else gazeX.value,
-                            gazeY = if (photoSensitivity) 0f else gazeY.value,
-                            cache = pathCache
-                        )
-                    }
+                            if (smoothMouthOpen > 0.04f) {
+                                drawNormalTalkingMouth(w, h, smoothMouthOpen, pathCache)
+                            }
 
-                    if (smoothMouthOpen > 0.04f) {
-                        drawNormalTalkingMouth(w, h, smoothMouthOpen, pathCache)
-                    }
+                            drawNormalBlink(w, h, effectiveBlink, pathCache)
 
-                    drawNormalBlink(w, h, effectiveBlink, pathCache)
+                            drawExpressiveBrows(
+                                w = w,
+                                h = h,
+                                annoyedAmount = annoyedProgress.value,
+                                curiousAmount = curiousProgress.value,
+                                happyAmount = happyProgress.value,
+                                cache = pathCache
+                            )
+                        }
 
-                    drawExpressiveBrows(
-                        w = w,
-                        h = h,
-                        annoyedAmount = annoyedProgress.value,
-                        curiousAmount = curiousProgress.value,
-                        happyAmount = happyProgress.value,
-                        cache = pathCache
-                    )
+                        ShopkeeperPose.IDLE_BORED -> {
+                            val gx = if (photoSensitivity) 0f else gazeX.value
+                            val gy = if (photoSensitivity) 0f else gazeY.value
+                            if (rawBlink < 0.96f) {
+                                drawHalfLiddedEyeGaze(
+                                    w = w,
+                                    h = h,
+                                    upperY = 386f,
+                                    gazeX = gx,
+                                    gazeY = gy,
+                                    cache = pathCache
+                                )
+                            }
+                            if (smoothMouthOpen > 0.04f) {
+                                drawFlatTalkingMouth(
+                                    w = w,
+                                    h = h,
+                                    open = smoothMouthOpen,
+                                    mouthCenterY = 508f,
+                                    chinColor = Color(0xFF9E7CD2),
+                                    cache = pathCache
+                                )
+                            }
+                            if (rawBlink > 0.02f) {
+                                drawHalfLiddedBlink(
+                                    w = w,
+                                    h = h,
+                                    blink = rawBlink,
+                                    upperY = 386f,
+                                    lidTopColor = Color(0xFF9481D0),
+                                    lidBottomColor = Color(0xFF8B7BC4),
+                                    cache = pathCache
+                                )
+                            }
+                            drawPoseBrows(
+                                w = w,
+                                h = h,
+                                baseOffsetY = 2f,
+                                annoyedAmount = annoyedProgress.value,
+                                speakPulse = smoothMouthOpen,
+                                isSigh = false,
+                                cache = pathCache
+                            )
+                        }
 
-                    if (!photoSensitivity) {
-                        drawGlassesGlint(w, h, glassesSweep.value, pathCache)
-                    }
+                        ShopkeeperPose.ARMS_FOLDED -> {
+                            val gx = if (photoSensitivity) 0f else gazeX.value
+                            val gy = if (photoSensitivity) 0f else gazeY.value
+                            if (rawBlink < 0.96f) {
+                                drawHalfLiddedEyeGaze(
+                                    w = w,
+                                    h = h,
+                                    upperY = 383f,
+                                    gazeX = gx,
+                                    gazeY = gy,
+                                    cache = pathCache
+                                )
+                            }
+                            if (smoothMouthOpen > 0.04f) {
+                                drawFlatTalkingMouth(
+                                    w = w,
+                                    h = h,
+                                    open = smoothMouthOpen,
+                                    mouthCenterY = 506f,
+                                    chinColor = Color(0xFF9B7ED0),
+                                    cache = pathCache
+                                )
+                            }
+                            if (rawBlink > 0.02f) {
+                                drawHalfLiddedBlink(
+                                    w = w,
+                                    h = h,
+                                    blink = rawBlink,
+                                    upperY = 383f,
+                                    lidTopColor = Color(0xFF8E83C5),
+                                    lidBottomColor = Color(0xFF8577BE),
+                                    cache = pathCache
+                                )
+                            }
+                            drawPoseBrows(
+                                w = w,
+                                h = h,
+                                baseOffsetY = 0f,
+                                annoyedAmount = maxOf(annoyedProgress.value, 0.35f),
+                                speakPulse = smoothMouthOpen,
+                                isSigh = false,
+                                cache = pathCache
+                            )
+                        }
 
-                    if (idleProgressState.value > 0.01f) {
-                        drawShopkeeperIdleBoredPose(w, h, idleProgressState.value, t, pathCache)
-                    }
-
-                    // Render active action gestures
-                    if (!photoSensitivity) {
-                        when (activeAction) {
-                            ShopkeeperAction.FOLDS_ARMS ->
-                                drawActionFoldedArms(w, h, actionProgress.value, pathCache)
-                            ShopkeeperAction.STRAIGHTENS_STAND ->
-                                drawActionStraightenStand(w, h, actionProgress.value, t, pathCache)
-                            ShopkeeperAction.SIGHS ->
-                                drawActionSighPuff(w, h, actionProgress.value, pathCache)
-                            ShopkeeperAction.GESTURES_THEME ->
-                                drawActionGesturesTheme(w, h, actionProgress.value, t, pathCache)
-                            ShopkeeperAction.HANDS_OVER_THEME ->
-                                drawActionHandsOverTheme(w, h, actionProgress.value, pathCache)
-                            ShopkeeperAction.SMILES ->
-                                drawActionSmiles(w, h, actionProgress.value, pathCache)
-                            ShopkeeperAction.LOOKS_AT_STARDUST ->
-                                drawActionLooksAtStardust(w, h, actionProgress.value, pathCache)
-                            else -> Unit
+                        ShopkeeperPose.SIGH -> {
+                            val gx = if (photoSensitivity) 0f else gazeX.value
+                            val gy = if (photoSensitivity) 0f else gazeY.value
+                            if (rawBlink < 0.94f) {
+                                drawSighEyeGaze(
+                                    w = w,
+                                    h = h,
+                                    gazeX = gx,
+                                    gazeY = gy,
+                                    cache = pathCache
+                                )
+                            }
+                            if (smoothMouthOpen > 0.04f) {
+                                drawSighTalkingMouth(w, h, smoothMouthOpen, pathCache)
+                            }
+                            if (rawBlink > 0.02f) {
+                                drawSighBlink(w, h, rawBlink, pathCache)
+                            }
+                            drawPoseBrows(
+                                w = w,
+                                h = h,
+                                baseOffsetY = 6f,
+                                annoyedAmount = maxOf(annoyedProgress.value, 0.55f),
+                                speakPulse = smoothMouthOpen,
+                                isSigh = true,
+                                cache = pathCache
+                            )
                         }
                     }
+                }
 
-                    if (!photoSensitivity && reactionBurst.value > 0.001f) {
+                // Full-opacity subtle polish effects matching all 6 illustrated poses (no extra hands)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer()
+                ) {
+                    if (photoSensitivity) return@Canvas
+                    val w = size.width
+                    val h = size.height
+                    val t = animTimeSec.floatValue
+
+                    // Glasses sheen works identically across every pose frame
+                    drawGlassesGlint(w, h, glassesSweep.value, pathCache)
+
+                    // Pose-synced ambient sparkle / sigh puff accents
+                    val gestureWeight = (if (basePose == ShopkeeperPose.GESTURE) 1f - transitionVal else 0f) +
+                        (if (incomingPose == ShopkeeperPose.GESTURE) transitionVal else 0f)
+                    if (gestureWeight > 0.02f) {
+                        drawGestureSparkles(w, h, t, gestureWeight.coerceIn(0f, 1f), pathCache)
+                    }
+
+                    val presentWeight = (if (basePose == ShopkeeperPose.PRESENT) 1f - transitionVal else 0f) +
+                        (if (incomingPose == ShopkeeperPose.PRESENT) transitionVal else 0f)
+                    if (presentWeight > 0.02f) {
+                        drawGiftBoxGlow(w, h, t, presentWeight.coerceIn(0f, 1f), pathCache)
+                    }
+
+                    when (activeAction) {
+                        ShopkeeperAction.SIGHS ->
+                            drawActionSighPuff(w, h, actionProgress.value)
+                        ShopkeeperAction.SMILES ->
+                            drawActionSmiles(w, h, actionProgress.value, pathCache)
+                        else -> Unit
+                    }
+
+                    if (reactionBurst.value > 0.001f) {
                         drawReactionBurst(
                             w = w,
                             h = h,

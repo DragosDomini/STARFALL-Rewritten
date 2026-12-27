@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,14 +35,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,17 +72,35 @@ import com.example.ui.theme.CosmicText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.StardustGold
-import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.sin
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
+import com.example.model.GameMode
 
 @Composable
 fun MainMenuScreen(
     onPlay: () -> Unit,
     onShop: () -> Unit,
+    onInventory: () -> Unit,
     onSettings: () -> Unit,
     onHighScores: () -> Unit,
+    onSelectMode: (GameMode) -> Unit,
     modifier: Modifier = Modifier,
     highScore: Int = 0,
-    stardust: Int = 0
+    stardust: Int = 0,
+    quantumDust: Int = 0,
+    selectedMode: GameMode = GameMode.CASUAL,
+    photoSensitivity: Boolean = false,
+    onPlayGlitchSfx: () -> Unit = {},
+    onLogoEasterEgg: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "logo_float")
     val floatY = infiniteTransition.animateFloat(
@@ -81,6 +112,43 @@ fun MainMenuScreen(
         ),
         label = "logo_y"
     )
+
+    val scope = rememberCoroutineScope()
+    var logoTapCount by remember { mutableIntStateOf(0) }
+    var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+    var glitchActive by remember { mutableStateOf(false) }
+    var glitchProgress by remember { mutableFloatStateOf(0f) }
+
+    val showTetrisLogo = glitchActive && glitchProgress in 0.14f..0.82f
+    val inBurst = glitchActive && !photoSensitivity && (
+        glitchProgress < 0.22f || glitchProgress > 0.74f
+    )
+    val jitterX = if (inBurst) {
+        sin(glitchProgress * 190f) * 14f
+    } else if (glitchActive && !photoSensitivity && showTetrisLogo) {
+        sin(glitchProgress * 95f) * 2.5f
+    } else {
+        0f
+    }
+    val jitterY = if (inBurst) {
+        sin(glitchProgress * 260f + 1.4f) * 4f
+    } else {
+        0f
+    }
+    val tetrisAlpha = when {
+        !glitchActive -> 0f
+        photoSensitivity -> when {
+            glitchProgress < 0.18f -> (glitchProgress / 0.18f).coerceIn(0f, 1f)
+            glitchProgress > 0.82f -> ((1f - glitchProgress) / 0.18f).coerceIn(0f, 1f)
+            else -> 1f
+        }
+        else -> if (showTetrisLogo) 1f else 0f
+    }
+    val starfallAlpha = when {
+        !glitchActive -> 1f
+        photoSensitivity -> 1f - tetrisAlpha
+        else -> if (showTetrisLogo) 0f else 1f
+    }
 
     Box(
         modifier = modifier
@@ -98,17 +166,153 @@ fun MainMenuScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Floating Cosmic Logo
-                Image(
-                    painter = painterResource(id = R.drawable.img_starfall_logo),
-                    contentDescription = stringResource(R.string.logo_desc),
-                    contentScale = ContentScale.Fit,
+                // Floating Cosmic Logo (7 taps triggers the Tetris glitch easter egg)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(118.dp)
                         .padding(horizontal = 4.dp)
-                        .graphicsLayer { translationY = floatY.value * density }
-                )
+                        .graphicsLayer {
+                            translationY = floatY.value * density + jitterY * density
+                            translationX = jitterX * density
+                        }
+                        .testTag("menu_logo_button")
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (glitchActive) return@clickable
+                            val now = System.currentTimeMillis()
+                            logoTapCount = if (now - lastTapTimeMs > 3000L) 1 else logoTapCount + 1
+                            lastTapTimeMs = now
+                            if (logoTapCount >= 7) {
+                                logoTapCount = 0
+                                glitchActive = true
+                                glitchProgress = 0f
+                                onPlayGlitchSfx()
+                                scope.launch {
+                                    val totalMs = 1520L
+                                    val stepMs = 24L
+                                    var elapsed = 0L
+                                    while (elapsed < totalMs) {
+                                        glitchProgress = (elapsed.toFloat() / totalMs).coerceIn(0f, 1f)
+                                        delay(stepMs)
+                                        elapsed += stepMs
+                                    }
+                                    glitchProgress = 1f
+                                    glitchActive = false
+                                    glitchProgress = 0f
+                                    onLogoEasterEgg()
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Starfall base logo (plus RGB ghost layers during glitch burst)
+                    if (starfallAlpha > 0.01f) {
+                        if (inBurst) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_starfall_logo),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(Color(0xAA00F0FF), BlendMode.SrcAtop),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { translationX = -8f * density }
+                                    .alpha(0.65f)
+                            )
+                            Image(
+                                painter = painterResource(id = R.drawable.img_starfall_logo),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(Color(0xAAFF2B60), BlendMode.SrcAtop),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { translationX = 8f * density }
+                                    .alpha(0.65f)
+                            )
+                        }
+                        Image(
+                            painter = painterResource(id = R.drawable.img_starfall_logo),
+                            contentDescription = stringResource(R.string.logo_desc),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(starfallAlpha)
+                        )
+                    }
+
+                    // Retro Tetris logo during glitch reveal
+                    if (tetrisAlpha > 0.01f) {
+                        if (!photoSensitivity) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_tetris_glitch_logo),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(Color(0x8800F0FF), BlendMode.SrcAtop),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = 8.dp)
+                                    .graphicsLayer {
+                                        translationX = (if (inBurst) -9f else -2.5f) * density
+                                    }
+                                    .alpha(if (inBurst) 0.7f else 0.35f)
+                            )
+                            Image(
+                                painter = painterResource(id = R.drawable.img_tetris_glitch_logo),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(Color(0x88FF2B60), BlendMode.SrcAtop),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = 8.dp)
+                                    .graphicsLayer {
+                                        translationX = (if (inBurst) 9f else 2.5f) * density
+                                    }
+                                    .alpha(if (inBurst) 0.7f else 0.35f)
+                            )
+                        }
+                        Image(
+                            painter = painterResource(id = R.drawable.img_tetris_glitch_logo),
+                            contentDescription = stringResource(R.string.tetris_logo_desc),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(vertical = 8.dp)
+                                .alpha(tetrisAlpha)
+                        )
+                    }
+
+                    // Scanlines & glitch bar overlay
+                    if (glitchActive && !photoSensitivity) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val lineStep = 6.dp.toPx()
+                            var y = 0f
+                            while (y < size.height) {
+                                drawRect(
+                                    color = Color.Black.copy(alpha = 0.24f),
+                                    topLeft = Offset(0f, y),
+                                    size = Size(size.width, 1.5.dp.toPx())
+                                )
+                                y += lineStep
+                            }
+                            if (inBurst) {
+                                val sliceY1 = ((glitchProgress * 5.7f) % 0.8f) * size.height
+                                val sliceY2 = ((glitchProgress * 3.1f + 0.42f) % 0.85f) * size.height
+                                drawRect(
+                                    color = Color(0x5500F0FF),
+                                    topLeft = Offset(0f, sliceY1),
+                                    size = Size(size.width, 6.dp.toPx())
+                                )
+                                drawRect(
+                                    color = Color(0x55FF2B60),
+                                    topLeft = Offset(0f, sliceY2),
+                                    size = Size(size.width, 4.dp.toPx())
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -133,16 +337,16 @@ fun MainMenuScreen(
                     textAlign = TextAlign.Center
                 )
 
-                // High score & Stardust telemetry pill
-                if (highScore > 0 || stardust > 0) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                // High score, Stardust & Quantum Dust telemetry pill
+                if (highScore > 0 || stardust > 0 || quantumDust > 0) {
+                    Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xD9100824))
                             .border(1.dp, Color(0xFF5D3EB5), RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (highScore > 0) {
@@ -175,10 +379,106 @@ fun MainMenuScreen(
                                 )
                             }
                         }
+                        if (quantumDust > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.BlurOn, null, tint = QuantumCyan, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "$quantumDust",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = QuantumCyan
+                                )
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 2-Mode Toggle: CASUAL vs VETERAN
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD90E0820))
+                        .border(1.dp, Color(0xFF4C338C), RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GameMode.entries.forEach { mode ->
+                        val active = mode == selectedMode
+                        val isVeteran = mode == GameMode.VETERAN
+                        val bg = when {
+                            active && isVeteran -> Brush.horizontalGradient(
+                                listOf(Color(0xFF6B0B2E), Color(0xFF9E1442))
+                            )
+                            active -> Brush.horizontalGradient(
+                                listOf(Color(0xFF5632B8), Color(0xFF7D4CE0))
+                            )
+                            else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                        }
+                        val borderCol = when {
+                            active && isVeteran -> QuantumCyan
+                            active -> StardustGold
+                            else -> Color.Transparent
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bg)
+                                .border(if (active) 1.2.dp else 0.dp, borderCol, RoundedCornerShape(10.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = if (isVeteran) QuantumCyan else StardustGold),
+                                    onClick = { onSelectMode(mode) }
+                                )
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isVeteran) Icons.Rounded.Bolt else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = when {
+                                    active && isVeteran -> QuantumCyan
+                                    active -> StardustGold
+                                    else -> CosmicMuted
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(
+                                text = stringResource(if (isVeteran) R.string.mode_veteran else R.string.mode_casual),
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                letterSpacing = 1.2.sp,
+                                color = if (active) Color.White else CosmicMuted
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = stringResource(
+                        if (selectedMode == GameMode.VETERAN) R.string.mode_veteran_desc
+                        else R.string.mode_casual_desc
+                    ),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.sp,
+                    color = if (selectedMode == GameMode.VETERAN) QuantumCyan else CosmicMuted,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // Action Menu Grid
                 Column(
@@ -205,6 +505,14 @@ fun MainMenuScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+
+                    CosmicButton(
+                        text = stringResource(R.string.action_inventory),
+                        icon = Icons.Rounded.Inventory2,
+                        onClick = onInventory,
+                        testTag = "menu_inventory_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

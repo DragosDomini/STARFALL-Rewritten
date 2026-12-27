@@ -57,6 +57,17 @@
     <string name="theme_free">FREE</string>
     <string name="theme_owned">OWNED</string>
     <string name="theme_equipped">EQUIPPED</string>
+    <string name="shop_tab_skins">SKINS</string>
+    <string name="shop_tab_music">MUSIC</string>
+    <string name="shop_tab_themes">THEMES</string>
+    <string name="shop_tab_sfx">SFX</string>
+    <string name="shop_tab_more">MORE</string>
+    <string name="shop_music_hint">Tap the play button to preview any track.</string>
+    <string name="shop_sfx_hint">Tap the speaker button to test block sounds.</string>
+    <string name="shop_section_clear_fx">LINE CLEAR FX</string>
+    <string name="shop_section_ghost_style">GHOST PIECE STYLE</string>
+    <string name="shop_preview_play">Preview audio</string>
+    <string name="shop_preview_stop">Stop preview</string>
 
     <string name="settings_title">SETTINGS</string>
     <string name="settings_music">Music</string>
@@ -72,4 +83,50 @@
     <string name="settings_save_data_desc">Export your STARFALL progress to a portable save file, or load one back in.</string>
 
     <string name="achievements_title">ACHIEVEMENTS</string>
+
+    <string name="mode_casual">CASUAL</string>
+    <string name="mode_veteran">VETERAN</string>
+    <string name="mode_veteran_desc">Faster blocks • No SLOW • Earns Quantum Dust</string>
+    <string name="mode_casual_desc">Classic speed • SLOW enabled • Earns Stardust</string>
+    <string name="hud_hold">HOLD</string>
+    <string name="ctrl_ccw">CCW</string>
+    <string name="ctrl_slow_locked">LOCKED</string>
+    <string name="quantum_dust_label">QUANTUM DUST:</string>
+    <string name="settings_secret_vault_title">DARK VAULT</string>
+    <string name="settings_secret_vault_hidden_title">\???</string>
+    <string name="settings_secret_vault_hidden_subtitle">• • • •</string>
+    <string name="settings_secret_vault_subtitle">\??? • Quantum Dust Market</string>
+    <string name="evil_shop_title">THE DARK VAULT</string>
+    <string name="evil_shop_veteran_hint">Quantum Dust drops only in Veteran Mode.</string>
+    <string name="evil_shopkeeper_desc">Shadow twin Evil Shopkeeper</string>
+
+    <string name="action_inventory">INVENTORY</string>
+    <string name="inventory_title">INVENTORY</string>
+    <string name="inventory_subtitle">Equip your owned cosmic &amp; vault gear.</string>
+    <string name="inventory_subtitle_locked">Equip your owned cosmic gear.</string>
+    <string name="inventory_loadout_label">ACTIVE LOADOUT</string>
+    <string name="inventory_vault_badge">VAULT</string>
+    <string name="inventory_owned_count">%1$d / %2$d OWNED</string>
+    <string name="inventory_more_hint">Unlock more in the Cosmic Shop or Dark Vault.</string>
+    <string name="inventory_more_hint_locked">Unlock more in the Cosmic Shop.</string>
+    <string name="inventory_open_shop">VISIT SHOP</string>
+    <string name="gameover_quantum_earned">+%1$d QUANTUM DUST</string>
+
+    <string name="evil_vault_seal_title">SHADOWED TWIN</string>
+    <string name="evil_vault_seal_desc">Only glowing eyes pierce the darkness.\nPay Stardust to shatter the veil and unlock the Dark Vault.</string>
+    <string name="evil_vault_seal_action">SHATTER THE VEIL</string>
+    <string name="evil_vault_seal_short">Need %1$d more Stardust</string>
+    <string name="evil_vault_locked_teaser">Shatter the Veil above to unlock 5 tabs of Quantum Dust wares.</string>
+    <string name="shop_dark_vault_shortcut">DARK VAULT</string>
+    <string name="shop_dark_vault_key_title">DARK VAULT KEY</string>
+    <string name="shop_dark_vault_key_desc">Reveal the shadowed twin shopkeeper &amp; unlock Quantum Dust wares.</string>
+    <string name="shop_dark_vault_open_desc">Jump straight to the Dark Vault market.</string>
+    <string name="achievements_unlocked_count">%1$d / %2$d UNLOCKED</string>
+    <string name="achievements_secret_label">SECRET</string>
+    <string name="achievements_secret_hint">Hidden achievement — keep exploring!</string>
+    <string name="settings_secret_vault_unlocked">UNLOCKED • Quantum Dust Market</string>
+    <string name="tetris_logo_desc">Secret retro Tetris logo</string>
+    <string name="inventory_secret_badge">GL1TCH</string>
+    <string name="achievement_toast_unlocked">ACHIEVEMENT UNLOCKED</string>
+    <string name="achievement_toast_secret">SECRET TROPHY UNLOCKED</string>
 </resources>
