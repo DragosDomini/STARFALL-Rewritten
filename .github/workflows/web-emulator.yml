@@ -1,0 +1,274 @@
+
+name: STARFALL Web Emulator
+
+on:
+  workflow_run:
+    workflows:
+      - Build Android APK
+    branches:
+      - main
+    types:
+      - completed
+
+  workflow_dispatch:
+
+concurrency:
+  group: starfall-web-emulator
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-web-emulator:
+    name: Build STARFALL Browser Emulator
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout STARFALL repository
+        uses: actions/checkout@v4
+
+      - name: Locate latest successful Android build
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            RUN_ID="$WORKFLOW_RUN_ID"
+          else
+            RUN_ID="$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow build_apk.yml \
+              --branch main \
+              --status success \
+              --limit 1 \
+              --json databaseId \
+              --jq '.[0].databaseId')"
+          fi
+
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::No successful Android APK build was found."
+            exit 1
+          fi
+
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "Using Android build: $RUN_ID"
+
+      - name: Download STARFALL APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p apk-artifact
+
+          gh run download "${{ steps.apk.outputs.run_id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name starfall-debug-apk \
+            --dir apk-artifact
+
+          APK="$(find apk-artifact -type f -name '*.apk' -print -quit)"
+
+          if [ -z "$APK" ]; then
+            echo "::error::The Android build artifact did not contain an APK."
+            exit 1
+          fi
+
+          SIZE="$(stat -c%s "$APK")"
+
+          # GitHub Pages individual-file size limit.
+          if [ "$SIZE" -gt 104857600 ]; then
+            echo "::error::STARFALL APK exceeds GitHub Pages' 100 MB individual-file limit."
+            exit 1
+          fi
+
+          echo "Found APK: $APK"
+          echo "APK size: $SIZE bytes"
+
+          mkdir -p web-assets
+          cp "$APK" web-assets/starfall.apk
+
+      - name: Download Shiraz browser emulator
+        run: |
+          git clone --depth 1 \
+            https://github.com/spectre-oss/shiraz.git \
+            shiraz
+
+          echo "Shiraz source revision:"
+          git -C shiraz rev-parse HEAD
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: shiraz/landing/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: shiraz/go-wasm/go.mod
+          cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install emulator website dependencies
+        run: npm ci --prefix shiraz/landing
+
+      - name: Integrate automatic STARFALL APK loading
+        run: |
+          set -euo pipefail
+
+          cp web-assets/starfall.apk \
+            shiraz/landing/static/starfall.apk
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          page = Path("shiraz/landing/src/routes/run/+page.svelte")
+          source = page.read_text()
+
+          marker = "    publishedRuntimeReady = loadPublishedRuntime();\n"
+
+          if source.count(marker) != 1:
+              raise SystemExit(
+                  "Could not find the expected Shiraz browser startup hook. "
+                  "The upstream source may have changed."
+              )
+
+          integration = marker + """
+              // STARFALL: automatically load the latest APK published by this workflow.
+              void (async () => {
+                try {
+                  const response = await fetch(
+                    `${base}/starfall.apk`,
+                    { cache: 'no-store' }
+                  );
+
+                  if (!response.ok) {
+                    throw new Error(
+                      `Could not retrieve STARFALL APK (${response.status}).`
+                    );
+                  }
+
+                  const apkBlob = await response.blob();
+
+                  const apk = new File(
+                    [apkBlob],
+                    'STARFALL.apk',
+                    {
+                      type: 'application/vnd.android.package-archive'
+                    }
+                  );
+
+                  handleApkSelected(apk);
+                } catch (error) {
+                  errorMessage = error?.message || String(error);
+                  statusMessage = 'STARFALL could not be loaded.';
+                  phase = 'error';
+                }
+              })();
+          """
+
+          page.write_text(source.replace(marker, integration))
+          print("STARFALL automatic APK loading integrated.")
+
+          PY
+
+      - name: Preserve emulator source and license information
+        run: |
+          set -euo pipefail
+
+          mkdir -p shiraz/landing/static/licenses
+
+          cp shiraz/LICENSE \
+            shiraz/landing/static/licenses/SHIRAZ-GPL-3.0.txt
+
+          git -C shiraz diff -- landing/src/routes/run/+page.svelte \
+            > shiraz/landing/static/licenses/starfall-autoload.patch
+
+          cat > shiraz/landing/static/licenses/STARFALL-SHIRAZ-SOURCE.txt <<EOF
+          STARFALL browser emulator source information
+
+          Upstream project:
+          https://github.com/spectre-oss/shiraz
+
+          Upstream revision:
+          $(git -C shiraz rev-parse HEAD)
+
+          License:
+          GPL-3.0-only
+
+          STARFALL integration changes:
+          starfall-autoload.patch
+
+          The original STARFALL Android application remains separate.
+          EOF
+
+      - name: Check emulator website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm --prefix shiraz/landing run check
+
+      - name: Build browser emulator website
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SHIRAZ_RELEASES_REQUIRED: '1'
+        run: |
+          npm --prefix shiraz/landing run build
+
+      - name: Install verified browser runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 shiraz/scripts/prepare_pages_runtime.py \
+            --site shiraz/landing/build
+
+      - name: Verify STARFALL deployment files
+        run: |
+          set -euo pipefail
+
+          test -f shiraz/landing/build/index.html
+          test -f shiraz/landing/build/run/index.html
+          test -f shiraz/landing/build/starfall.apk
+          test -f shiraz/landing/build/release.json
+
+          echo "STARFALL browser emulator files verified."
+
+      - name: Upload GitHub Pages website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: shiraz/landing/build
+
+  deploy:
+    name: Deploy STARFALL Web Emulator
+    needs: build-web-emulator
+    runs-on: ubuntu-24.04
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy browser emulator
+        id: deployment
+        uses: actions/deploy-pages@v4
