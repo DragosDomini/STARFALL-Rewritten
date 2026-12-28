@@ -77,6 +77,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,13 +106,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ActivePiece
+import com.example.model.BlockCreationOverride
+import com.example.model.BlockTextureOption
 import com.example.model.GameMode
 import com.example.model.GameSessionState
+import com.example.model.ParticleStyleOption
+import com.example.model.PlayCategory
+import com.example.model.PlayerModelConfig
+import com.example.model.UiBorderOption
+import com.example.ui.components.BossCombatHud
 import com.example.ui.components.CosmicBoardCanvas
 import com.example.ui.components.CosmicButton
 import com.example.ui.components.CosmicButtonStyle
 import com.example.ui.components.CosmicCard
 import com.example.ui.components.NextPieceCanvas
+import com.example.ui.components.PlayerModelCanvas
 import com.example.ui.theme.CautionDark
 import com.example.ui.theme.CosmicBorder
 import com.example.ui.theme.CosmicBorderPrimary
@@ -157,7 +166,14 @@ fun GameScreen(
     quantumDust: Int = 0,
     blockSkinId: String = "Classic",
     ghostStyleId: String = "Classic",
-    clearFxId: String = "Classic"
+    clearFxId: String = "Classic",
+    blockTextureId: String = BlockTextureOption.None.id,
+    particleStyleId: String = ParticleStyleOption.Classic.id,
+    borderStyleId: String = UiBorderOption.Classic.id,
+    creationOverrides: Map<String, BlockCreationOverride> = emptyMap(),
+    creationImages: Map<String, ImageBitmap> = emptyMap(),
+    playerModel: PlayerModelConfig = PlayerModelConfig(),
+    pauseSettingsContent: (@Composable () -> Unit)? = null
 ) {
     BackHandler {
         if (gameState.gameOver) {
@@ -279,6 +295,61 @@ fun GameScreen(
                         color = CosmicText
                     )
                 }
+            }
+
+            // Story Chapter Banner (when not in Boss combat)
+            if (gameState.playCategory == PlayCategory.STORY && !gameState.bossState.active && gameState.storyChapterTitle.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .testTag("story_chapter_hud")
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xD8120B26))
+                        .border(1.dp, Color(0x6672F1FF), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PlayerModelCanvas(
+                        config = playerModel,
+                        photoSensitivity = photoSensitivity,
+                        modifier = Modifier.size(30.dp),
+                        testTag = "story_hud_player_model"
+                    )
+                    Text(
+                        text = gameState.storyChapterTitle,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color(0xFF9DF0FF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (gameState.storyLinesTarget > 0) {
+                        Text(
+                            text = "${gameState.storyLinesInChapter}/${gameState.storyLinesTarget} LINES",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = StardustGold
+                        )
+                    }
+                }
+            }
+
+            // Active Boss HUD (Story bosses + Boss Rush)
+            if (gameState.bossState.active) {
+                BossCombatHud(
+                    bossState = gameState.bossState,
+                    playerModel = playerModel,
+                    photoSensitivity = photoSensitivity,
+                    isBossRush = gameState.playCategory == PlayCategory.BOSS_RUSH,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                )
             }
 
             // Board + HOLD/NEXT side panel
@@ -404,6 +475,12 @@ fun GameScreen(
                         ghostStyleId = ghostStyleId,
                         clearFxId = clearFxId,
                         lastClearedRows = gameState.lastClearedRows,
+                        blockTextureId = blockTextureId,
+                        particleStyleId = particleStyleId,
+                        borderStyleId = borderStyleId,
+                        hazardCells = gameState.bossState.hazardCells,
+                        creationOverrides = creationOverrides,
+                        creationImages = creationImages,
                         modifier = Modifier.fillMaxHeight()
                     )
 
@@ -467,20 +544,36 @@ fun GameScreen(
                     )
 
                     // HOLD slot (tappable)
-                    Text(
-                        text = stringResource(R.string.hud_hold),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.4.sp,
-                        color = CosmicText
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hud_hold),
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.4.sp,
+                            color = if (gameState.bossState.holdLockedByBoss) QuantumCrimson else CosmicText
+                        )
+                        if (gameState.bossState.holdLockedByBoss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Hold locked by boss",
+                                tint = QuantumCrimson,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
                     NextPieceCanvas(
                         nextPiece = gameState.holdPiece?.let { ActivePiece(it) },
                         threeD = threeD,
                         photoSensitivity = photoSensitivity,
                         blockSkinId = blockSkinId,
-                        dimmed = gameState.holdUsedThisTurn,
+                        blockTextureId = blockTextureId,
+                        creationOverrides = creationOverrides,
+                        creationImages = creationImages,
+                        dimmed = gameState.holdUsedThisTurn || gameState.bossState.holdLockedByBoss,
                         modifier = Modifier
                             .size(56.dp)
                             .testTag("hud_hold_box")
@@ -493,21 +586,44 @@ fun GameScreen(
 
                     // NEXT 3-piece queue
                     Text(
-                        text = stringResource(R.string.hud_next),
+                        text = if (gameState.bossState.scramblePreviewActive) "???" else stringResource(R.string.hud_next),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         letterSpacing = 1.4.sp,
-                        color = CosmicText
+                        color = if (gameState.bossState.scramblePreviewActive) QuantumCrimson else CosmicText
                     )
-                    queuePieces.forEachIndexed { idx, piece ->
-                        NextPieceCanvas(
-                            nextPiece = piece,
-                            threeD = threeD,
-                            photoSensitivity = photoSensitivity,
-                            blockSkinId = blockSkinId,
-                            modifier = Modifier.size(if (idx == 0) 62.dp else 44.dp)
-                        )
+                    if (gameState.bossState.scramblePreviewActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .testTag("hud_next_scrambled")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xAA29071A))
+                                .border(1.dp, QuantumCrimson, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "?!",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 20.sp,
+                                color = QuantumCrimson
+                            )
+                        }
+                    } else {
+                        queuePieces.forEachIndexed { idx, piece ->
+                            NextPieceCanvas(
+                                nextPiece = piece,
+                                threeD = threeD,
+                                photoSensitivity = photoSensitivity,
+                                blockSkinId = blockSkinId,
+                                blockTextureId = blockTextureId,
+                                creationOverrides = creationOverrides,
+                                creationImages = creationImages,
+                                modifier = Modifier.size(if (idx == 0) 62.dp else 44.dp)
+                            )
+                        }
                     }
 
                     // Currencies
@@ -717,7 +833,7 @@ fun GameScreen(
             }
         }
 
-        // PAUSE OVERLAY
+        // PAUSE OVERLAY (tabbed basic in-game settings with pinned left rail)
         if (gameState.paused && !gameState.gameOver) {
             Box(
                 modifier = Modifier
@@ -727,9 +843,11 @@ fun GameScreen(
             ) {
                 CosmicCard(
                     modifier = Modifier
-                        .fillMaxWidth(0.86f)
-                        .widthIn(max = 360.dp),
-                    borderColor = CosmicBorder
+                        .fillMaxWidth(0.95f)
+                        .widthIn(max = 580.dp)
+                        .padding(vertical = 12.dp),
+                    borderColor = CosmicBorder,
+                    contentPadding = PaddingValues(16.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -741,25 +859,33 @@ fun GameScreen(
                             style = MaterialTheme.typography.headlineMedium,
                             color = CosmicText
                         )
-                        CosmicButton(
-                            text = stringResource(R.string.action_resume),
-                            style = CosmicButtonStyle.Primary,
-                            onClick = onResume,
-                            testTag = "pause_resume_button",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        CosmicButton(
-                            text = stringResource(R.string.action_back_menu),
-                            onClick = onExitToMenu,
-                            testTag = "pause_menu_button",
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CosmicButton(
+                                text = stringResource(R.string.action_resume),
+                                style = CosmicButtonStyle.Primary,
+                                onClick = onResume,
+                                testTag = "pause_resume_button",
+                                modifier = Modifier.weight(1f)
+                            )
+                            CosmicButton(
+                                text = stringResource(R.string.action_back_menu),
+                                onClick = onExitToMenu,
+                                testTag = "pause_menu_button",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pauseSettingsContent != null) {
+                            pauseSettingsContent()
+                        }
                     }
                 }
             }
         }
 
-        // GAME OVER OVERLAY
+        // GAME OVER / VICTORY OVERLAY
         if (gameState.gameOver) {
             GameOverOverlay(
                 score = gameState.score,
@@ -767,6 +893,9 @@ fun GameScreen(
                 qualifiesForHighScore = gameState.qualifiesForHighScore,
                 scoreSubmitted = gameState.scoreSubmitted,
                 photoSensitivity = photoSensitivity,
+                convergenceVictory = gameState.convergenceVictory,
+                bossRushVictory = gameState.bossRushVictory,
+                bossRushFinalRank = gameState.bossRushFinalRank,
                 onSubmitScore = onSubmitScore,
                 onRestart = onRestart,
                 onExitToMenu = onExitToMenu
@@ -828,11 +957,15 @@ private fun GameOverOverlay(
     qualifiesForHighScore: Boolean,
     scoreSubmitted: Boolean,
     photoSensitivity: Boolean,
+    convergenceVictory: Boolean = false,
+    bossRushVictory: Boolean = false,
+    bossRushFinalRank: String = "",
     onSubmitScore: (String) -> Unit,
     onRestart: () -> Unit,
     onExitToMenu: () -> Unit
 ) {
     var nameInput by remember { mutableStateOf("") }
+    val isVictory = convergenceVictory || bossRushVictory
 
     val transition = rememberInfiniteTransition(label = "gameover")
     val cautionOffset by transition.animateFloat(
@@ -932,17 +1065,34 @@ private fun GameOverOverlay(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = stringResource(R.string.game_over_title),
+                text = when {
+                    bossRushVictory -> "RUSH COMPLETE"
+                    convergenceVictory -> "VICTORY!"
+                    else -> stringResource(R.string.game_over_title)
+                },
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 36.sp,
+                fontSize = if (isVictory) 32.sp else 36.sp,
                 letterSpacing = 4.sp,
-                color = CosmicRedBright,
+                color = if (isVictory) StardustGold else CosmicRedBright,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .offset { IntOffset(jx.dp.toPx().roundToInt(), jy.dp.toPx().roundToInt()) }
-                    .rotate(jRot)
+                modifier = if (isVictory) {
+                    Modifier
+                } else {
+                    Modifier
+                        .offset { IntOffset(jx.dp.toPx().roundToInt(), jy.dp.toPx().roundToInt()) }
+                        .rotate(jRot)
+                }
             )
+            if (bossRushVictory && bossRushFinalRank.isNotBlank()) {
+                Text(
+                    text = "RANK $bossRushFinalRank",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = QuantumCyan
+                )
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

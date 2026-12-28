@@ -78,12 +78,18 @@ import kotlin.math.sin
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.remember
 import com.example.model.GameMode
+import com.example.model.PlayCategory
+import com.example.model.STARFALL_STORY_LEVELS
 
 @Composable
 fun MainMenuScreen(
@@ -98,9 +104,18 @@ fun MainMenuScreen(
     stardust: Int = 0,
     quantumDust: Int = 0,
     selectedMode: GameMode = GameMode.CASUAL,
+    selectedCategory: PlayCategory = PlayCategory.FREE_PLAY,
+    storyCurrentLevel: Int = 1,
+    storyHighestCleared: Int = 0,
+    bossRushUnlocked: Boolean = false,
+    bossRushBestRank: String = "",
+    bossRushBestTimeMs: Long = 0L,
     photoSensitivity: Boolean = false,
+    onSelectCategory: (PlayCategory) -> Unit = {},
+    onResetStory: () -> Unit = {},
     onPlayGlitchSfx: () -> Unit = {},
-    onLogoEasterEgg: () -> Unit = {}
+    onLogoEasterEgg: () -> Unit = {},
+    onLoreBook: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "logo_float")
     val floatY = infiniteTransition.animateFloat(
@@ -478,7 +493,175 @@ fun MainMenuScreen(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 3-Category Toggle: FREE PLAY / STORY / BOSS RUSH
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD90E0820))
+                        .border(1.dp, Color(0xFF4C338C), RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PlayCategory.entries.forEach { cat ->
+                        val active = cat == selectedCategory
+                        val locked = cat == PlayCategory.BOSS_RUSH && !bossRushUnlocked
+                        val accent = when (cat) {
+                            PlayCategory.FREE_PLAY -> StardustGold
+                            PlayCategory.STORY -> Color(0xFF72F1FF)
+                            PlayCategory.BOSS_RUSH -> QuantumCrimson
+                        }
+                        val icon = when {
+                            locked -> Icons.Rounded.Lock
+                            cat == PlayCategory.FREE_PLAY -> Icons.Rounded.PlayArrow
+                            cat == PlayCategory.STORY -> Icons.Rounded.AutoStories
+                            else -> Icons.Rounded.Whatshot
+                        }
+                        val label = when (cat) {
+                            PlayCategory.FREE_PLAY -> "FREE PLAY"
+                            PlayCategory.STORY -> "STORY"
+                            PlayCategory.BOSS_RUSH -> "BOSS RUSH"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("menu_category_${cat.id}")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (active) Color(0xFF3A1E7A)
+                                    else if (locked) Color(0x66160B22)
+                                    else Color.Transparent
+                                )
+                                .border(
+                                    width = if (active) 1.2.dp else 0.dp,
+                                    color = if (active) accent else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = accent),
+                                    onClick = { onSelectCategory(cat) }
+                                )
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = when {
+                                    locked -> CosmicMuted.copy(alpha = 0.65f)
+                                    active -> accent
+                                    else -> CosmicMuted
+                                },
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.size(3.dp))
+                            Text(
+                                text = label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                color = when {
+                                    locked -> CosmicMuted.copy(alpha = 0.65f)
+                                    active -> Color.White
+                                    else -> CosmicMuted
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Story / Boss Rush status strip
+                when (selectedCategory) {
+                    PlayCategory.STORY -> {
+                        val safeCh = storyCurrentLevel.coerceIn(1, STARFALL_STORY_LEVELS.size)
+                        val chTitle = remember(safeCh) {
+                            STARFALL_STORY_LEVELS.firstOrNull { it.level == safeCh }?.chapterTitle ?: "Chapter $safeCh"
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xB3120B26))
+                                .border(1.dp, Color(0x5572F1FF), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "CH.$safeCh/${STARFALL_STORY_LEVELS.size} • $chTitle",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF9DF0FF),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Cleared: $storyHighestCleared/${STARFALL_STORY_LEVELS.size} • 6 Bosses",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 10.sp,
+                                    color = CosmicMuted
+                                )
+                            }
+                            if (storyCurrentLevel > 1 || storyHighestCleared > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .testTag("menu_story_reset_button")
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(color = StardustGold),
+                                            onClick = onResetStory
+                                        )
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Reset story progress", tint = StardustGold, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = "RESET",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = StardustGold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    PlayCategory.BOSS_RUSH -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val timeText = if (bossRushBestTimeMs > 0L) {
+                            val totalSec = bossRushBestTimeMs / 1000L
+                            String.format("%d:%02d", totalSec / 60L, totalSec % 60L)
+                        } else {
+                            "--:--"
+                        }
+                        Text(
+                            text = if (bossRushUnlocked) {
+                                "Best Rank: ${bossRushBestRank.ifBlank { "—" }} • Best Time: $timeText"
+                            } else {
+                                "Defeat The Convergence in Story Ch.15 to unlock."
+                            },
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = if (bossRushUnlocked) QuantumCrimson else CosmicMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    PlayCategory.FREE_PLAY -> Unit
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Action Menu Grid
                 Column(
@@ -506,13 +689,25 @@ fun MainMenuScreen(
                         )
                     }
 
-                    CosmicButton(
-                        text = stringResource(R.string.action_inventory),
-                        icon = Icons.Rounded.Inventory2,
-                        onClick = onInventory,
-                        testTag = "menu_inventory_button",
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CosmicButton(
+                            text = stringResource(R.string.action_inventory),
+                            icon = Icons.Rounded.Inventory2,
+                            onClick = onInventory,
+                            testTag = "menu_inventory_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                        CosmicButton(
+                            text = "LORE BOOK",
+                            icon = Icons.Rounded.AutoStories,
+                            onClick = onLoreBook,
+                            testTag = "menu_lore_book_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

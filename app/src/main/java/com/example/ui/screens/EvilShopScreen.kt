@@ -34,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -71,20 +73,33 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.BlockSfxPackOption
 import com.example.model.BlockSkinOption
+import com.example.model.BlockTextureOption
+import com.example.model.CatalogCompletion
+import com.example.model.CharacterItemDef
 import com.example.model.ClearFxOption
 import com.example.model.DialogueState
 import com.example.model.EVIL_SHOP_REVEAL_COST
 import com.example.model.GameplayMusicTrack
 import com.example.model.GhostStyleOption
+import com.example.model.ParticleStyleOption
+import com.example.model.STARFALL_CHARACTER_ITEMS
 import com.example.model.SaveData
+import com.example.model.SecretLoreGates
 import com.example.model.ShopTab
 import com.example.model.StarfallThemeOption
+import com.example.model.UiBorderOption
+import com.example.model.UiButtonOption
 import com.example.ui.components.BlockSkinPreviewSwatch
+import com.example.ui.components.BlockTextureShopCard
+import com.example.ui.components.CharacterItemShopCard
 import com.example.ui.components.ClearFxPreviewSwatch
 import com.example.ui.components.CosmicBackRow
 import com.example.ui.components.EvilShopkeeperAvatar
 import com.example.ui.components.GhostStylePreviewSwatch
+import com.example.ui.components.ParticleStyleShopCard
 import com.example.ui.components.ShopCategoryTabBar
+import com.example.ui.components.UiBorderShopCard
+import com.example.ui.components.UiButtonShopCard
 import com.example.ui.theme.CosmicMuted
 import com.example.ui.theme.CosmicText
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -112,14 +127,20 @@ fun EvilShopScreen(
     onUnlockEvilShop: () -> Unit,
     onBuyOrEquipEvilTheme: (StarfallThemeOption) -> Unit,
     onBuyOrEquipEvilBlockSkin: (BlockSkinOption) -> Unit,
+    onBuyOrEquipEvilBlockTexture: (BlockTextureOption) -> Unit,
+    onBuyOrEquipEvilParticleStyle: (ParticleStyleOption) -> Unit,
+    onBuyOrEquipEvilBorderStyle: (UiBorderOption) -> Unit,
+    onBuyOrEquipEvilButtonStyle: (UiButtonOption) -> Unit,
     onBuyOrEquipEvilMusicTrack: (GameplayMusicTrack) -> Unit,
     onBuyOrEquipEvilBlockSfxPack: (BlockSfxPackOption) -> Unit,
     onBuyOrEquipEvilClearFx: (ClearFxOption) -> Unit,
     onBuyOrEquipEvilGhostStyle: (GhostStyleOption) -> Unit,
+    onBuyOrEquipEvilCharacterItem: (CharacterItemDef) -> Unit,
     onPreviewMusic: (String) -> Unit,
     onStopMusicPreview: () -> Unit,
     onPreviewSfxPack: (String) -> Unit,
     onDialogueContinue: () -> Unit,
+    onStartSecretLore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler {
@@ -354,7 +375,53 @@ fun EvilShopScreen(
                                 )
                             }
 
-                            // 5 Category Tabs matching the original Cosmic Shop
+                            // Completion Progress + Whisper Past Secret Lore trigger
+                            val vaultOwned = remember(saveData) { CatalogCompletion.darkVaultOwnedCount(saveData) }
+                            val vaultTotal = remember { CatalogCompletion.darkVaultPurchasableCount() }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.evil_completion_progress, vaultOwned, vaultTotal),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = EvilOwned
+                                )
+                                val secretLoreUnlocked = remember(saveData) {
+                                    SecretLoreGates.canAccessVaultSecretLore(saveData)
+                                }
+                                if (secretLoreUnlocked) {
+                                    Row(
+                                        modifier = Modifier
+                                            .testTag("evil_secret_lore_button")
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xCC33091B))
+                                            .border(1.dp, QuantumCrimson.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = ripple(color = QuantumCyan),
+                                                onClick = onStartSecretLore
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Forum, null, tint = QuantumCyan, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            text = stringResource(R.string.evil_secret_lore_btn),
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = QuantumCyan
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 7 Category Tabs matching the Cosmic Shop
                             ShopCategoryTabBar(
                                 selectedTab = selectedTab,
                                 onSelectTab = { tab ->
@@ -377,114 +444,359 @@ fun EvilShopScreen(
                             ) { tab ->
                                 when (tab) {
                                     ShopTab.SKINS -> {
+                                        val skins = remember(saveData.ownedBlockSkins) {
+                                            BlockSkinOption.evilItems.filter { it.id !in saveData.ownedBlockSkins }
+                                        }
+                                        val textures = remember(saveData.ownedBlockTextures) {
+                                            BlockTextureOption.evilItems.filter { it.id !in saveData.ownedBlockTextures }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            BlockSkinOption.evilItems.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { skin ->
-                                                        EvilItemShell(
-                                                            title = skin.displayName,
-                                                            description = skin.description,
-                                                            quantumCost = skin.quantumCost,
-                                                            owned = skin.id in saveData.ownedBlockSkins,
-                                                            equipped = saveData.blockSkin == skin.id,
-                                                            testTag = "evil_skin_${skin.id.lowercase()}",
-                                                            onClick = { onBuyOrEquipEvilBlockSkin(skin) },
-                                                            modifier = Modifier.weight(1f)
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(48.dp)
-                                                                    .clip(RoundedCornerShape(10.dp))
-                                                                    .background(Color(0xBB09030A))
-                                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                                contentAlignment = Alignment.Center
+                                            if (skins.isEmpty() && textures.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault skins and textures are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_skins"
+                                                )
+                                            }
+                                            if (skins.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_skins))
+                                                skins.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { skin ->
+                                                            EvilItemShell(
+                                                                title = skin.displayName,
+                                                                description = skin.description,
+                                                                quantumCost = skin.quantumCost,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                testTag = "evil_skin_${skin.id.lowercase()}",
+                                                                onClick = { onBuyOrEquipEvilBlockSkin(skin) },
+                                                                modifier = Modifier.weight(1f)
                                                             ) {
-                                                                BlockSkinPreviewSwatch(
-                                                                    skin = skin,
-                                                                    photoSensitivity = saveData.photoSensitivity,
-                                                                    threeD = saveData.threeD,
+                                                                Box(
                                                                     modifier = Modifier
                                                                         .fillMaxWidth()
-                                                                        .height(30.dp)
-                                                                )
+                                                                        .height(48.dp)
+                                                                        .clip(RoundedCornerShape(10.dp))
+                                                                        .background(Color(0xBB09030A))
+                                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    BlockSkinPreviewSwatch(
+                                                                        skin = skin,
+                                                                        photoSensitivity = saveData.photoSensitivity,
+                                                                        threeD = saveData.threeD,
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .height(30.dp)
+                                                                    )
+                                                                }
                                                             }
                                                         }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                            if (textures.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_textures))
+                                                textures.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { tex ->
+                                                            BlockTextureShopCard(
+                                                                option = tex,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipEvilBlockTexture(tex) },
+                                                                useQuantum = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ShopTab.GHOST -> {
+                                        val ghosts = remember(saveData.ownedGhostStyles) {
+                                            GhostStyleOption.evilItems.filter { it.id !in saveData.ownedGhostStyles }
+                                        }
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (ghosts.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault ghost styles are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_ghost"
+                                                )
+                                            } else {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_ghost_style))
+                                                ghosts.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { style ->
+                                                            EvilItemShell(
+                                                                title = style.displayName,
+                                                                description = style.description,
+                                                                quantumCost = style.quantumCost,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                testTag = "evil_ghost_${style.id.lowercase()}",
+                                                                onClick = { onBuyOrEquipEvilGhostStyle(style) },
+                                                                modifier = Modifier.weight(1f)
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(44.dp)
+                                                                        .clip(RoundedCornerShape(10.dp))
+                                                                        .background(Color(0xBB09030A))
+                                                                        .padding(horizontal = 8.dp),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    GhostStylePreviewSwatch(
+                                                                        ghostStyle = style,
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .height(26.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ShopTab.CLEAR_FX -> {
+                                        val clearFx = remember(saveData.ownedClearFx) {
+                                            ClearFxOption.evilItems.filter { it.id !in saveData.ownedClearFx }
+                                        }
+                                        val particles = remember(saveData.ownedParticleStyles) {
+                                            ParticleStyleOption.evilItems.filter { it.id !in saveData.ownedParticleStyles }
+                                        }
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (clearFx.isEmpty() && particles.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault effects and particles are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_clear_fx"
+                                                )
+                                            }
+                                            if (clearFx.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_clear_fx))
+                                                clearFx.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { fx ->
+                                                            EvilItemShell(
+                                                                title = fx.displayName,
+                                                                description = fx.description,
+                                                                quantumCost = fx.quantumCost,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                testTag = "evil_fx_${fx.id.lowercase()}",
+                                                                onClick = { onBuyOrEquipEvilClearFx(fx) },
+                                                                modifier = Modifier.weight(1f)
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(44.dp)
+                                                                        .clip(RoundedCornerShape(10.dp))
+                                                                        .background(Color(0xBB09030A))
+                                                                        .padding(horizontal = 8.dp),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    ClearFxPreviewSwatch(
+                                                                        clearFx = fx,
+                                                                        photoSensitivity = saveData.photoSensitivity,
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .height(26.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                            if (particles.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_particles))
+                                                particles.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { p ->
+                                                            ParticleStyleShopCard(
+                                                                option = p,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipEvilParticleStyle(p) },
+                                                                useQuantum = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
                                     ShopTab.MUSIC -> {
+                                        val tracks = remember(saveData.ownedMusicTracks) {
+                                            GameplayMusicTrack.evilItems.filter { it.id !in saveData.ownedMusicTracks }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.shop_music_hint),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFFB38FA0),
-                                                fontSize = 11.sp
-                                            )
-                                            GameplayMusicTrack.evilItems.forEach { track ->
-                                                val isPreviewing = previewingTrackId == track.id
-                                                EvilAudioRow(
-                                                    title = track.label,
-                                                    description = track.description,
-                                                    quantumCost = track.quantumCost,
-                                                    owned = track.id in saveData.ownedMusicTracks,
-                                                    equipped = saveData.musicTrack == track.id,
-                                                    isPreviewing = isPreviewing,
-                                                    isMusic = true,
-                                                    testTag = "evil_music_${track.id.lowercase()}",
-                                                    previewTestTag = "evil_music_preview_${track.id.lowercase()}",
-                                                    onSelect = { onBuyOrEquipEvilMusicTrack(track) },
-                                                    onPreview = { onPreviewMusic(track.id) }
+                                            if (tracks.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault music tracks are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_music"
                                                 )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_music_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFFB38FA0),
+                                                    fontSize = 11.sp
+                                                )
+                                                tracks.forEach { track ->
+                                                    val isPreviewing = previewingTrackId == track.id
+                                                    EvilAudioRow(
+                                                        title = track.label,
+                                                        description = track.description,
+                                                        quantumCost = track.quantumCost,
+                                                        owned = false,
+                                                        equipped = false,
+                                                        isPreviewing = isPreviewing,
+                                                        isMusic = true,
+                                                        testTag = "evil_music_${track.id.lowercase()}",
+                                                        previewTestTag = "evil_music_preview_${track.id.lowercase()}",
+                                                        onSelect = { onBuyOrEquipEvilMusicTrack(track) },
+                                                        onPreview = { onPreviewMusic(track.id) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
 
                                     ShopTab.THEMES -> {
+                                        val themes = remember(saveData.ownedThemes) {
+                                            StarfallThemeOption.evilItems.filter { it.id !in saveData.ownedThemes }
+                                        }
+                                        val borders = remember(saveData.ownedBorderStyles) {
+                                            UiBorderOption.evilItems.filter { it.id !in saveData.ownedBorderStyles }
+                                        }
+                                        val buttons = remember(saveData.ownedButtonStyles) {
+                                            UiButtonOption.evilItems.filter { it.id !in saveData.ownedButtonStyles }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            StarfallThemeOption.evilItems.forEach { theme ->
-                                                val swatch = when (theme) {
-                                                    StarfallThemeOption.EclipseRift -> listOf(Color(0xFF050108), Color(0xFF00E5FF), Color(0xFFFF3366))
-                                                    StarfallThemeOption.CrimsonAbyss -> listOf(Color(0xFF15020C), Color(0xFFD61349), Color(0xFF3E0622))
-                                                    else -> listOf(Color(0xFF0A0208), Color(0xFF4A0620), Color(0xFF0B2E3B))
-                                                }
-                                                EvilItemShell(
-                                                    title = theme.displayName,
-                                                    description = theme.description,
-                                                    quantumCost = theme.quantumCost,
-                                                    owned = theme.id in saveData.ownedThemes,
-                                                    equipped = saveData.theme == theme.id,
-                                                    testTag = "evil_theme_${theme.id.lowercase()}",
-                                                    onClick = { onBuyOrEquipEvilTheme(theme) },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Canvas(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(44.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(Brush.horizontalGradient(swatch))
-                                                            .border(1.dp, theme.starColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                            if (themes.isEmpty() && borders.isEmpty() && buttons.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault themes, borders, and buttons are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_themes"
+                                                )
+                                            }
+                                            if (themes.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_themes))
+                                                themes.forEach { theme ->
+                                                    val swatch = when (theme) {
+                                                        StarfallThemeOption.EclipseRift -> listOf(Color(0xFF050108), Color(0xFF00E5FF), Color(0xFFFF3366))
+                                                        StarfallThemeOption.CrimsonAbyss -> listOf(Color(0xFF15020C), Color(0xFFD61349), Color(0xFF3E0622))
+                                                        StarfallThemeOption.DarkNova -> listOf(Color(0xFF12030B), Color(0xFFFF2B60), Color(0xFF7B0E3F))
+                                                        else -> listOf(Color(0xFF0A0208), Color(0xFF4A0620), Color(0xFF0B2E3B))
+                                                    }
+                                                    EvilItemShell(
+                                                        title = theme.displayName,
+                                                        description = theme.description,
+                                                        quantumCost = theme.quantumCost,
+                                                        owned = false,
+                                                        equipped = false,
+                                                        testTag = "evil_theme_${theme.id.lowercase()}",
+                                                        onClick = { onBuyOrEquipEvilTheme(theme) },
+                                                        modifier = Modifier.fillMaxWidth()
                                                     ) {
-                                                        drawCircle(theme.starColor, 2.4f, Offset(size.width * 0.2f, size.height * 0.35f))
-                                                        drawCircle(QuantumCrimson, 2.0f, Offset(size.width * 0.52f, size.height * 0.65f))
-                                                        drawCircle(QuantumCyan, 2.6f, Offset(size.width * 0.8f, size.height * 0.32f))
+                                                        Canvas(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(44.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(Brush.horizontalGradient(swatch))
+                                                                .border(1.dp, theme.starColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                                        ) {
+                                                            drawCircle(theme.starColor, 2.4f, Offset(size.width * 0.2f, size.height * 0.35f))
+                                                            drawCircle(QuantumCrimson, 2.0f, Offset(size.width * 0.52f, size.height * 0.65f))
+                                                            drawCircle(QuantumCyan, 2.6f, Offset(size.width * 0.8f, size.height * 0.32f))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (borders.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_borders))
+                                                borders.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { b ->
+                                                            UiBorderShopCard(
+                                                                option = b,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipEvilBorderStyle(b) },
+                                                                useQuantum = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                            if (buttons.isNotEmpty()) {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_buttons))
+                                                buttons.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { btn ->
+                                                            UiButtonShopCard(
+                                                                option = btn,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipEvilButtonStyle(btn) },
+                                                                useQuantum = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
                                                 }
                                             }
@@ -492,115 +804,79 @@ fun EvilShopScreen(
                                     }
 
                                     ShopTab.SFX -> {
+                                        val sfxPacks = remember(saveData.ownedBlockSfxPacks) {
+                                            BlockSfxPackOption.evilItems.filter { it.id !in saveData.ownedBlockSfxPacks }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.shop_sfx_hint),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFFB38FA0),
-                                                fontSize = 11.sp
-                                            )
-                                            BlockSfxPackOption.evilItems.forEach { pack ->
-                                                EvilAudioRow(
-                                                    title = pack.displayName,
-                                                    description = pack.description,
-                                                    quantumCost = pack.quantumCost,
-                                                    owned = pack.id in saveData.ownedBlockSfxPacks,
-                                                    equipped = saveData.blockSfxPack == pack.id,
-                                                    isPreviewing = false,
-                                                    isMusic = false,
-                                                    testTag = "evil_sfx_${pack.id.lowercase()}",
-                                                    previewTestTag = "evil_sfx_preview_${pack.id.lowercase()}",
-                                                    onSelect = { onBuyOrEquipEvilBlockSfxPack(pack) },
-                                                    onPreview = { onPreviewSfxPack(pack.id) }
+                                            if (sfxPacks.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault sound packs are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_sfx"
                                                 )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_sfx_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFFB38FA0),
+                                                    fontSize = 11.sp
+                                                )
+                                                sfxPacks.forEach { pack ->
+                                                    EvilAudioRow(
+                                                        title = pack.displayName,
+                                                        description = pack.description,
+                                                        quantumCost = pack.quantumCost,
+                                                        owned = false,
+                                                        equipped = false,
+                                                        isPreviewing = false,
+                                                        isMusic = false,
+                                                        testTag = "evil_sfx_${pack.id.lowercase()}",
+                                                        previewTestTag = "evil_sfx_preview_${pack.id.lowercase()}",
+                                                        onSelect = { onBuyOrEquipEvilBlockSfxPack(pack) },
+                                                        onPreview = { onPreviewSfxPack(pack.id) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
 
-                                    ShopTab.MORE -> {
+                                    ShopTab.CHARACTER -> {
+                                        val evilCharItems = remember(saveData.ownedCharacterItems) {
+                                            STARFALL_CHARACTER_ITEMS.filter {
+                                                it.isEvilShop && !it.isSecret &&
+                                                    it.id !in saveData.ownedCharacterItems
+                                            }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            EvilSectionHeader(stringResource(R.string.shop_section_clear_fx))
-                                            ClearFxOption.evilItems.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { fx ->
-                                                        EvilItemShell(
-                                                            title = fx.displayName,
-                                                            description = fx.description,
-                                                            quantumCost = fx.quantumCost,
-                                                            owned = fx.id in saveData.ownedClearFx,
-                                                            equipped = saveData.clearFx == fx.id,
-                                                            testTag = "evil_fx_${fx.id.lowercase()}",
-                                                            onClick = { onBuyOrEquipEvilClearFx(fx) },
-                                                            modifier = Modifier.weight(1f)
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(44.dp)
-                                                                    .clip(RoundedCornerShape(10.dp))
-                                                                    .background(Color(0xBB09030A))
-                                                                    .padding(horizontal = 8.dp),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                ClearFxPreviewSwatch(
-                                                                    clearFx = fx,
-                                                                    photoSensitivity = saveData.photoSensitivity,
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .height(26.dp)
-                                                                )
-                                                            }
+                                            if (evilCharItems.isEmpty()) {
+                                                EvilEmptyState(
+                                                    text = "All vault character items are owned — equip them in Inventory.",
+                                                    testTag = "evil_empty_character"
+                                                )
+                                            } else {
+                                                EvilSectionHeader(stringResource(R.string.shop_section_character))
+                                                evilCharItems.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { item ->
+                                                            CharacterItemShopCard(
+                                                                item = item,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipEvilCharacterItem(item) },
+                                                                useQuantum = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
                                                         }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-
-                                            EvilSectionHeader(stringResource(R.string.shop_section_ghost_style))
-                                            GhostStyleOption.evilItems.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { style ->
-                                                        EvilItemShell(
-                                                            title = style.displayName,
-                                                            description = style.description,
-                                                            quantumCost = style.quantumCost,
-                                                            owned = style.id in saveData.ownedGhostStyles,
-                                                            equipped = saveData.ghostStyle == style.id,
-                                                            testTag = "evil_ghost_${style.id.lowercase()}",
-                                                            onClick = { onBuyOrEquipEvilGhostStyle(style) },
-                                                            modifier = Modifier.weight(1f)
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(44.dp)
-                                                                    .clip(RoundedCornerShape(10.dp))
-                                                                    .background(Color(0xBB09030A))
-                                                                    .padding(horizontal = 8.dp),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                GhostStylePreviewSwatch(
-                                                                    ghostStyle = style,
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .height(26.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -664,14 +940,31 @@ fun EvilShopScreen(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = dialogueState.displayedText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = Color(0xFFFFDCE5),
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!dialogueState.speakerLabel.isNullOrBlank() || dialogueState.chainTotalSteps > 0) {
+                            val headerText = buildString {
+                                if (!dialogueState.speakerLabel.isNullOrBlank()) append(dialogueState.speakerLabel)
+                                if (dialogueState.chainTotalSteps > 0) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("${dialogueState.chainStepIndex + 1}/${dialogueState.chainTotalSteps}")
+                                }
+                            }
+                            Text(
+                                text = headerText,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = QuantumCyan
+                            )
+                        }
+                        Text(
+                            text = dialogueState.displayedText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = Color(0xFFFFDCE5)
+                        )
+                    }
                     if (!dialogueState.typing) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -872,5 +1165,37 @@ private fun EvilStatusText(owned: Boolean, equipped: Boolean, quantumCost: Int) 
                 color = QuantumCyan
             )
         }
+    }
+}
+
+@Composable
+private fun EvilEmptyState(
+    text: String,
+    testTag: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xBB160512))
+            .border(1.dp, EvilOwned.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = EvilOwned,
+            modifier = Modifier.size(26.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFD0A6B8),
+            textAlign = TextAlign.Center,
+            lineHeight = 18.sp
+        )
     }
 }

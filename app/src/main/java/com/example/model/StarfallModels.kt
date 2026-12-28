@@ -12,6 +12,7 @@ import com.example.ui.theme.PieceYellow
 const val BOARD_WIDTH = 10
 const val BOARD_HEIGHT = 20
 const val EVIL_SHOP_REVEAL_COST = 6666
+const val CURRENT_SAVE_VERSION = 3
 
 /**
  * Game difficulty modes:
@@ -155,9 +156,6 @@ enum class PieceType(
         list
     }
 
-    /**
-     * Exact trimmed matrix used strictly for clean centered rendering in HOLD/NEXT preview boxes.
-     */
     val previewMatrix: List<List<Int>> = run {
         val nonEmptyRows = baseMatrix.filter { row -> row.any { it != 0 } }
         if (nonEmptyRows.isEmpty()) baseMatrix else nonEmptyRows
@@ -166,34 +164,31 @@ enum class PieceType(
     companion object {
         fun random(): PieceType = entries.random()
 
-        /**
-         * Official Tetris Guideline SRS wall kick offsets (dx, dy) in screen coordinates (+y is DOWN).
-         */
         fun srsKicks(type: PieceType, fromState: Int, toState: Int): List<Pair<Int, Int>> {
             if (type == O) return listOf(0 to 0)
             val key = fromState * 4 + toState
             return if (type == I) {
                 when (key) {
-                    0 * 4 + 1 -> listOf(0 to 0, -2 to 0, 1 to 0, -2 to 1, 1 to -2)   // 0 -> R
-                    1 * 4 + 0 -> listOf(0 to 0, 2 to 0, -1 to 0, 2 to -1, -1 to 2)   // R -> 0
-                    1 * 4 + 2 -> listOf(0 to 0, -1 to 0, 2 to 0, -1 to -2, 2 to 1)   // R -> 2
-                    2 * 4 + 1 -> listOf(0 to 0, 1 to 0, -2 to 0, 1 to 2, -2 to -1)   // 2 -> R
-                    2 * 4 + 3 -> listOf(0 to 0, 2 to 0, -1 to 0, 2 to -1, -1 to 2)   // 2 -> L
-                    3 * 4 + 2 -> listOf(0 to 0, -2 to 0, 1 to 0, -2 to 1, 1 to -2)   // L -> 2
-                    3 * 4 + 0 -> listOf(0 to 0, 1 to 0, -2 to 0, 1 to 2, -2 to -1)   // L -> 0
-                    0 * 4 + 3 -> listOf(0 to 0, -1 to 0, 2 to 0, -1 to -2, 2 to 1)   // 0 -> L
+                    0 * 4 + 1 -> listOf(0 to 0, -2 to 0, 1 to 0, -2 to 1, 1 to -2)
+                    1 * 4 + 0 -> listOf(0 to 0, 2 to 0, -1 to 0, 2 to -1, -1 to 2)
+                    1 * 4 + 2 -> listOf(0 to 0, -1 to 0, 2 to 0, -1 to -2, 2 to 1)
+                    2 * 4 + 1 -> listOf(0 to 0, 1 to 0, -2 to 0, 1 to 2, -2 to -1)
+                    2 * 4 + 3 -> listOf(0 to 0, 2 to 0, -1 to 0, 2 to -1, -1 to 2)
+                    3 * 4 + 2 -> listOf(0 to 0, -2 to 0, 1 to 0, -2 to 1, 1 to -2)
+                    3 * 4 + 0 -> listOf(0 to 0, 1 to 0, -2 to 0, 1 to 2, -2 to -1)
+                    0 * 4 + 3 -> listOf(0 to 0, -1 to 0, 2 to 0, -1 to -2, 2 to 1)
                     else -> listOf(0 to 0)
                 }
             } else {
                 when (key) {
-                    0 * 4 + 1 -> listOf(0 to 0, -1 to 0, -1 to -1, 0 to 2, -1 to 2)  // 0 -> R
-                    1 * 4 + 0 -> listOf(0 to 0, 1 to 0, 1 to 1, 0 to -2, 1 to -2)    // R -> 0
-                    1 * 4 + 2 -> listOf(0 to 0, 1 to 0, 1 to 1, 0 to -2, 1 to -2)    // R -> 2
-                    2 * 4 + 1 -> listOf(0 to 0, -1 to 0, -1 to -1, 0 to 2, -1 to 2)  // 2 -> R
-                    2 * 4 + 3 -> listOf(0 to 0, 1 to 0, 1 to -1, 0 to 2, 1 to 2)     // 2 -> L
-                    3 * 4 + 2 -> listOf(0 to 0, -1 to 0, -1 to 1, 0 to -2, -1 to -2) // L -> 2
-                    3 * 4 + 0 -> listOf(0 to 0, -1 to 0, -1 to 1, 0 to -2, -1 to -2) // L -> 0
-                    0 * 4 + 3 -> listOf(0 to 0, 1 to 0, 1 to -1, 0 to 2, 1 to 2)     // 0 -> L
+                    0 * 4 + 1 -> listOf(0 to 0, -1 to 0, -1 to -1, 0 to 2, -1 to 2)
+                    1 * 4 + 0 -> listOf(0 to 0, 1 to 0, 1 to 1, 0 to -2, 1 to -2)
+                    1 * 4 + 2 -> listOf(0 to 0, 1 to 0, 1 to 1, 0 to -2, 1 to -2)
+                    2 * 4 + 1 -> listOf(0 to 0, -1 to 0, -1 to -1, 0 to 2, -1 to 2)
+                    2 * 4 + 3 -> listOf(0 to 0, 1 to 0, 1 to -1, 0 to 2, 1 to 2)
+                    3 * 4 + 2 -> listOf(0 to 0, -1 to 0, -1 to 1, 0 to -2, -1 to -2)
+                    3 * 4 + 0 -> listOf(0 to 0, -1 to 0, -1 to 1, 0 to -2, -1 to -2)
+                    0 * 4 + 3 -> listOf(0 to 0, 1 to 0, 1 to -1, 0 to 2, 1 to 2)
                     else -> listOf(0 to 0)
                 }
             }
@@ -218,331 +213,6 @@ data class ActivePiece(
 
     fun rotatedClockwise(): ActivePiece = rotated(clockwise = true)
     fun rotatedCounterClockwise(): ActivePiece = rotated(clockwise = false)
-}
-
-enum class StarfallThemeOption(
-    val id: String,
-    val displayName: String,
-    val cost: Int,
-    val description: String,
-    val starColor: Color,
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0,
-    val isSecret: Boolean = false
-) {
-    Classic("Classic", "CLASSIC", 0, "Clean cosmic void.", Color.White),
-    Nebula("Nebula", "NEBULA", 250, "Starry blurple sky.", Color(0xFFFFEC8B)),
-    Supernova("Supernova", "SUPERNOVA", 600, "Reds, greens & blues.", Color(0xFF9BFFCE)),
-    Void("Void", "VOID", 1000, "Deep purple abyss.", Color(0xFFD9A6FF)),
-    Starlight("Starlight", "STARLIGHT", 1600, "Soft dawn horizon.", Color(0xFFCDEEFF)),
-    AuroraBorealis("AuroraBorealis", "AURORA", 1250, "Emerald northern lights.", Color(0xFF9BFFDD)),
-    SolarFlare("SolarFlare", "SOLAR FLARE", 2100, "Molten amber corona.", Color(0xFFFFD56B)),
-    Handheld89("Handheld89", "DOT MATRIX '89", 1800, "Olive handheld LCD grid.", Color(0xFF9BBC0F)),
-    EventHorizon(
-        id = "EventHorizon",
-        displayName = "EVENT HORIZON",
-        cost = 0,
-        description = "Black-hole crimson rift.",
-        starColor = Color(0xFFFF4D6D),
-        isEvilShop = true,
-        quantumCost = 80
-    ),
-    CrimsonAbyss(
-        id = "CrimsonAbyss",
-        displayName = "CRIMSON ABYSS",
-        cost = 0,
-        description = "Blood-violet scanline void.",
-        starColor = Color(0xFFFF5E84),
-        isEvilShop = true,
-        quantumCost = 100
-    ),
-    EclipseRift(
-        id = "EclipseRift",
-        displayName = "ECLIPSE RIFT",
-        cost = 0,
-        description = "Total crimson-cyan eclipse.",
-        starColor = Color(0xFF00E5FF),
-        isEvilShop = true,
-        quantumCost = 120
-    ),
-    Glitched(
-        id = "Glitched",
-        displayName = "Gl1tch3d",
-        cost = 0,
-        description = "Corrupted RGB scanline void.",
-        starColor = Color(0xFF00F0FF),
-        isSecret = true
-    );
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val cosmicItems: List<StarfallThemeOption> = entries.filter { !it.isEvilShop && !it.isSecret }
-        val evilItems: List<StarfallThemeOption> = entries.filter { it.isEvilShop && !it.isSecret }
-        fun fromId(id: String): StarfallThemeOption =
-            entries.firstOrNull { it.id == id } ?: Classic
-    }
-}
-
-enum class ShopTab(val id: String, val label: String) {
-    SKINS("skins", "SKINS"),
-    MUSIC("music", "MUSIC"),
-    THEMES("themes", "THEMES"),
-    SFX("sfx", "SFX"),
-    MORE("more", "MORE")
-}
-
-enum class BlockSkinOption(
-    val id: String,
-    val displayName: String,
-    val cost: Int,
-    val description: String,
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0,
-    val isSecret: Boolean = false
-) {
-    Classic("Classic", "CLASSIC", 0, "Beveled cosmic gems."),
-    NeonWire("NeonWire", "NEON WIRE", 250, "Hollow glowing outlines."),
-    CrystalGem("CrystalGem", "CRYSTAL", 450, "Faceted prism diamonds."),
-    RetroPixel("RetroPixel", "8-BIT", 650, "Crisp arcade squares."),
-    PastelCandy("PastelCandy", "PASTEL", 850, "Soft glossy macarons."),
-    PlasmaCore("PlasmaCore", "PLASMA CORE", 950, "Radiant energy orb cores."),
-    SolarGold("SolarGold", "SOLAR GOLD", 1200, "Gilded amber trim."),
-    Jelly("Jelly", "JELLY", 1100, "Squishy translucent jiggle physics."),
-    HoloMatrix("HoloMatrix", "HOLOGRAM", 1350, "Translucent scanline glass."),
-    TetroClassic("TetroClassic", "TETRO '89", 1500, "Classic 1989 LCD blocks."),
-    AbyssalShard(
-        id = "AbyssalShard",
-        displayName = "ABYSSAL",
-        cost = 0,
-        description = "Cracked crimson obsidian.",
-        isEvilShop = true,
-        quantumCost = 35
-    ),
-    QuantumRift(
-        id = "QuantumRift",
-        displayName = "QUANTUM RIFT",
-        cost = 0,
-        description = "Phase-shifted neon cores.",
-        isEvilShop = true,
-        quantumCost = 65
-    ),
-    BloodMoon(
-        id = "BloodMoon",
-        displayName = "BLOOD MOON",
-        cost = 0,
-        description = "Crimson lunar crescent tiles.",
-        isEvilShop = true,
-        quantumCost = 80
-    ),
-    VoidCircuit(
-        id = "VoidCircuit",
-        displayName = "VOID CIRCUIT",
-        cost = 0,
-        description = "Circuit-etched void metal.",
-        isEvilShop = true,
-        quantumCost = 90
-    ),
-    Singularity(
-        id = "Singularity",
-        displayName = "SINGULARITY",
-        cost = 0,
-        description = "Black-hole accretion cores.",
-        isEvilShop = true,
-        quantumCost = 115
-    ),
-    BlockOfCreation(
-        id = "BlockOfCreation",
-        displayName = "BLOCK OF CREATION",
-        cost = 0,
-        description = "Prism of origin. Projects your custom image onto blocks.",
-        isEvilShop = true,
-        quantumCost = 45
-    ),
-    Glitched(
-        id = "Glitched",
-        displayName = "Gl1tch3d",
-        cost = 0,
-        description = "Corrupted RGB-split data tiles.",
-        isSecret = true
-    );
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val cosmicItems: List<BlockSkinOption> = entries.filter { !it.isEvilShop && !it.isSecret }
-        val evilItems: List<BlockSkinOption> = entries.filter { it.isEvilShop && !it.isSecret }
-        fun fromId(id: String): BlockSkinOption =
-            entries.firstOrNull { it.id == id } ?: Classic
-    }
-}
-
-enum class GameplayMusicTrack(
-    val id: String,
-    val label: String,
-    val cost: Int = 0,
-    val description: String = "",
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0,
-    val isSecret: Boolean = false
-) {
-    Auto("Auto", "AUTO", 0, "Rotates owned tracks."),
-    Classic("Classic", "STARFALL", 0, "Original cosmic theme."),
-    NeonOrbit("NeonOrbit", "NEON ORBIT", 300, "Drifting starlit pulse."),
-    GlassHorizon("GlassHorizon", "GLASS HORIZON", 450, "Airy crystalline zenith."),
-    SolarisWaltz("SolarisWaltz", "SOLARIS WALTZ", 550, "Celestial strings & gliding synth."),
-    MidnightArcade("MidnightArcade", "MIDNIGHT ARCADE", 650, "Warm synthwave arps."),
-    AstralLoFi("AstralLoFi", "ASTRAL LO-FI", 800, "Dreamy chill keys."),
-    Hyperdrive808("Hyperdrive808", "HYPERDRIVE", 900, "Fast cyber-electro arcade rush."),
-    FolkTypeA("FolkTypeA", "FOLK TYPE-A", 1000, "1861 folk chiptune classic."),
-    TetrisAlphaRemix("TetrisAlphaRemix", "Tetris Theme (Alpha Remix)", 1200, "High-energy EDM Korobeiniki remix."),
-    VoidProtocol("VoidProtocol", "VOID PROTOCOL", 0, "Dark Phrygian synthwave.", isEvilShop = true, quantumCost = 55),
-    CrimsonPulse("CrimsonPulse", "CRIMSON PULSE", 0, "Driving industrial pulse.", isEvilShop = true, quantumCost = 85),
-    ObsidianFugue("ObsidianFugue", "OBSIDIAN FUGUE", 0, "Dark baroque harpsichord trap.", isEvilShop = true, quantumCost = 105),
-    Tetris99("Tetris99", "Tetris 99", 0, "Frantic battle techno Korobeiniki.", isEvilShop = true, quantumCost = 120),
-    Glitched("Glitched", "Gl1tch3d", 0, "Stuttered glitch-hop Korobeiniki remix.", isSecret = true);
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val shopTracks: List<GameplayMusicTrack> = entries.filter { it != Auto && !it.isSecret }
-        val cosmicShopTracks: List<GameplayMusicTrack> = entries.filter { it != Auto && !it.isEvilShop && !it.isSecret }
-        val evilItems: List<GameplayMusicTrack> = entries.filter { it.isEvilShop && !it.isSecret }
-        fun fromId(id: String): GameplayMusicTrack =
-            entries.firstOrNull { it.id == id } ?: Auto
-    }
-}
-
-enum class BlockSfxPackOption(
-    val id: String,
-    val displayName: String,
-    val cost: Int,
-    val description: String,
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0,
-    val isSecret: Boolean = false
-) {
-    Classic("Classic", "CLASSIC", 0, "Crisp default taps."),
-    Crystal("Crystal", "CRYSTAL", 250, "Glassy bell chimes."),
-    Retro8Bit("Retro8Bit", "8-BIT", 400, "Arcade square bleeps."),
-    SoftPluck("SoftPluck", "SOFT PLUCK", 550, "Warm wooden marimba."),
-    ArcadeLaser("ArcadeLaser", "LASER ARCADE", 700, "Crisp photon phaser sweeps."),
-    CosmicSynth("CosmicSynth", "SYNTH", 800, "Lush FM sci-fi bursts."),
-    Pocket89("Pocket89", "TYPE-A CHIP", 950, "1989 handheld PSG sounds."),
-    CelestialHarp("CelestialHarp", "STAR HARP", 1050, "Plucked crystal harp chords."),
-    VoidCrack("VoidCrack", "VOID CRACK", 0, "Sub-bass rift crackle.", isEvilShop = true, quantumCost = 45),
-    QuantumPulse("QuantumPulse", "QUANTUM PULSE", 0, "Phase-shifted resonance.", isEvilShop = true, quantumCost = 70),
-    AbyssalChoir("AbyssalChoir", "ABYSS CHOIR", 0, "Dark bell & sub-bass resonance.", isEvilShop = true, quantumCost = 95),
-    Glitched("Glitched", "Gl1tch3d", 0, "Bitcrushed stutter bleeps & burst.", isSecret = true);
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val cosmicItems: List<BlockSfxPackOption> = entries.filter { !it.isEvilShop && !it.isSecret }
-        val evilItems: List<BlockSfxPackOption> = entries.filter { it.isEvilShop && !it.isSecret }
-        fun fromId(id: String): BlockSfxPackOption =
-            entries.firstOrNull { it.id == id } ?: Classic
-    }
-}
-
-enum class ClearFxOption(
-    val id: String,
-    val displayName: String,
-    val cost: Int,
-    val description: String,
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0,
-    val isSecret: Boolean = false
-) {
-    Classic("Classic", "CLASSIC", 0, "Clean row flash."),
-    Starburst("Starburst", "STARBURST", 350, "Golden stardust sparks."),
-    PrismWave("PrismWave", "PRISM WAVE", 600, "Sweeping light ribbon."),
-    MeteorShower("MeteorShower", "METEORS", 750, "Streaking comet trails."),
-    SupernovaRing("SupernovaRing", "SUPERNOVA", 900, "Expanding energy rings."),
-    RetroBlink("RetroBlink", "4-LINE BLINK", 1100, "Classic 1989 line flash."),
-    VoidShatter(
-        id = "VoidShatter",
-        displayName = "VOID SHATTER",
-        cost = 0,
-        description = "Crimson-cyan rift collapse.",
-        isEvilShop = true,
-        quantumCost = 45
-    ),
-    GlitchCollapse(
-        id = "GlitchCollapse",
-        displayName = "GLITCH COLLAPSE",
-        cost = 0,
-        description = "RGB scanline tear.",
-        isEvilShop = true,
-        quantumCost = 75
-    ),
-    SingularityImplosion(
-        id = "SingularityImplosion",
-        displayName = "IMPLOSION",
-        cost = 0,
-        description = "Dark vortex rings collapse inward.",
-        isEvilShop = true,
-        quantumCost = 95
-    ),
-    Glitched(
-        id = "Glitched",
-        displayName = "Gl1tch3d",
-        cost = 0,
-        description = "Pixel buffer corruption & slice tear.",
-        isSecret = true
-    );
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val cosmicItems: List<ClearFxOption> = entries.filter { !it.isEvilShop && !it.isSecret }
-        val evilItems: List<ClearFxOption> = entries.filter { it.isEvilShop && !it.isSecret }
-        fun fromId(id: String): ClearFxOption =
-            entries.firstOrNull { it.id == id } ?: Classic
-    }
-}
-
-enum class GhostStyleOption(
-    val id: String,
-    val displayName: String,
-    val cost: Int,
-    val description: String,
-    val isEvilShop: Boolean = false,
-    val quantumCost: Int = 0
-) {
-    Classic("Classic", "CLASSIC", 0, "Outline & crosshair."),
-    DottedHalo("DottedHalo", "DOTTED", 200, "Dashed landing halo."),
-    NeonFrame("NeonFrame", "NEON FRAME", 350, "Glowing corner brackets."),
-    PulseBeam("PulseBeam", "PULSE BEAM", 450, "Laser target brackets."),
-    SolidTint("SolidTint", "TINTED", 500, "Soft solid silhouette."),
-    Matrix89("Matrix89", "LCD GRID", 600, "Dot-matrix pixel outline."),
-    PhantomRift(
-        id = "PhantomRift",
-        displayName = "PHANTOM RIFT",
-        cost = 0,
-        description = "Glitched crimson hologram.",
-        isEvilShop = true,
-        quantumCost = 30
-    ),
-    NullEcho(
-        id = "NullEcho",
-        displayName = "NULL ECHO",
-        cost = 0,
-        description = "Flickering wireframe void.",
-        isEvilShop = true,
-        quantumCost = 55
-    ),
-    RuneLock(
-        id = "RuneLock",
-        displayName = "RUNE LOCK",
-        cost = 0,
-        description = "Crimson diamond rune target.",
-        isEvilShop = true,
-        quantumCost = 70
-    );
-
-    companion object {
-        val validIds: Set<String> = entries.map { it.id }.toSet()
-        val cosmicItems: List<GhostStyleOption> = entries.filter { !it.isEvilShop }
-        val evilItems: List<GhostStyleOption> = entries.filter { it.isEvilShop }
-        fun fromId(id: String): GhostStyleOption =
-            entries.firstOrNull { it.id == id } ?: Classic
-    }
 }
 
 data class HighScoreEntry(
@@ -572,19 +242,35 @@ val STARFALL_ACHIEVEMENTS = listOf(
     AchievementDef("quantumCollector", "Quantum Hoarder", "Hold 50 Quantum Dust at once."),
     AchievementDef("firstPurchase", "First Cosmic Gear", "Buy any item from a shop."),
     AchievementDef("collector5", "Stargazer's Vault", "Own 5 different block skins or themes."),
+    AchievementDef("shopPester", "Are You Buying?", "Tap the shopkeeper 25 times."),
     AchievementDef("darkVaultUnlock", "Shatter the Veil", "Reveal the Evil Twin Shopkeeper.", isSecret = true),
     AchievementDef("evilCustomer", "Deal With the Rift", "Buy an item using Quantum Dust.", isSecret = true),
-    AchievementDef("shopPester", "Are You Buying?", "Tap the shopkeeper 25 times."),
+    AchievementDef("blockOfCreationArtist", "Master Artisan", "Customize an owned item using Block of Creation.", isSecret = true),
+    AchievementDef("brothersReconciled", "Brothers Reconciled", "Own every item in both shops and unite the twins.", isSecret = true),
+    AchievementDef("twinEmporiumBuyer", "Twin Star Patron", "Craft a ware inside the Twin Star Emporium.", isSecret = true),
+    AchievementDef("secretCosmicLore", "Keeper's Past", "Complete the Cosmic Shopkeeper's secret lore chain.", isSecret = true),
+    AchievementDef("secretVaultConfession", "Shadow's Truth", "Complete the Shadow Twin's secret confession.", isSecret = true),
+    AchievementDef("secretTwinMemory", "Seven-Star Crest", "Complete the Twin Keepers' shared memory.", isSecret = true),
+    AchievementDef("storyFirstBoss", "Harbinger Down", "Defeat your first Story Mode boss."),
+    AchievementDef("storyChapter5", "Story Voyager", "Reach Story Chapter 5 in Campaign."),
+    AchievementDef("storyChapter10", "Abyss Conqueror", "Reach Story Chapter 10 and face The Devourer."),
+    AchievementDef("storyChapter15", "Starlight Sovereign", "Reach Story Chapter 15 finale."),
+    AchievementDef("bossDefeatThree", "Harbinger Bane", "Defeat 3 different Story Mode bosses."),
+    AchievementDef("flawlessBoss", "Untouchable Pilot", "Defeat any boss without taking damage.", isSecret = true),
+    AchievementDef("convergenceDefeated", "Sovereign Vanquished", "Defeat The Convergence in Story Chapter 15."),
+    AchievementDef("bossRushChampion", "Boss Rush Victor", "Complete Boss Rush against all six bosses."),
     AchievementDef("tetriminoSeven", "Seven Pieces, One Secret", "Tap the STARFALL logo 7 times to unlock Gl1tch3d.", isSecret = true)
 )
 
 data class SaveData(
+    val saveVersion: Int = CURRENT_SAVE_VERSION,
     val highScore: Int = 0,
     val totalLines: Int = 0,
     val bestCombo: Int = 0,
     val stardust: Int = 0,
     val quantumDust: Int = 0,
     val gameMode: String = GameMode.CASUAL.id,
+    val playCategory: String = PlayCategory.FREE_PLAY.id,
     val evilShopClicks: Int = 0,
     val evilShopUnlocked: Boolean = false,
     val theme: String = StarfallThemeOption.Classic.id,
@@ -600,6 +286,14 @@ data class SaveData(
     val ownedThemes: List<String> = listOf(StarfallThemeOption.Classic.id),
     val blockSkin: String = BlockSkinOption.Classic.id,
     val ownedBlockSkins: List<String> = listOf(BlockSkinOption.Classic.id),
+    val blockTexture: String = BlockTextureOption.None.id,
+    val ownedBlockTextures: List<String> = listOf(BlockTextureOption.None.id),
+    val particleStyle: String = ParticleStyleOption.Classic.id,
+    val ownedParticleStyles: List<String> = listOf(ParticleStyleOption.Classic.id),
+    val borderStyle: String = UiBorderOption.Classic.id,
+    val ownedBorderStyles: List<String> = listOf(UiBorderOption.Classic.id),
+    val buttonStyle: String = UiButtonOption.Classic.id,
+    val ownedButtonStyles: List<String> = listOf(UiButtonOption.Classic.id),
     val ownedMusicTracks: List<String> = listOf(GameplayMusicTrack.Classic.id),
     val blockSfxPack: String = BlockSfxPackOption.Classic.id,
     val ownedBlockSfxPacks: List<String> = listOf(BlockSfxPackOption.Classic.id),
@@ -607,7 +301,33 @@ data class SaveData(
     val ownedClearFx: List<String> = listOf(ClearFxOption.Classic.id),
     val ghostStyle: String = GhostStyleOption.Classic.id,
     val ownedGhostStyles: List<String> = listOf(GhostStyleOption.Classic.id),
+    val ownedCharacterItems: List<String> = STARFALL_CHARACTER_ITEMS.filter { it.isStarter }.map { it.id },
+    val playerModel: PlayerModelConfig = PlayerModelConfig(),
     val hasCustomBlockImage: Boolean = false,
+    val creationOverrides: Map<String, BlockCreationOverride> = emptyMap(),
+    val activeCollectionId: String? = null,
+    val preCollectionSnapshot: LoadoutSnapshot? = null,
+    val storyCurrentLevel: Int = 1,
+    val storyHighestLevelCleared: Int = 0,
+    val pilotCallsign: String = "",
+    val storyCharacterCreated: Boolean = false,
+    val storyTutorialCompleted: Boolean = false,
+    val defeatedBossIds: List<String> = emptyList(),
+    val convergenceDefeated: Boolean = false,
+    val bossRushUnlocked: Boolean = false,
+    val bossRushBestTimeMs: Long = 0L,
+    val bossRushBestRank: String = "",
+    val bossRushClears: Int = 0,
+    val brothersReconciled: Boolean = false,
+    val reconciliationCutsceneSeen: Boolean = false,
+    val combinedShopIntroSeen: Boolean = false,
+    val cosmicDialogueHistory: List<String> = emptyList(),
+    val evilDialogueHistory: List<String> = emptyList(),
+    val combinedDialogueHistory: List<String> = emptyList(),
+    val lastCloudSyncMs: Long = 0L,
+    val pendingCloudUpload: Boolean = false,
+    val cloudAutoSync: Boolean = true,
+    val lastModifiedMs: Long = 0L,
     val highscores: List<HighScoreEntry> = emptyList(),
     val achievements: Map<String, Boolean> = emptyMap()
 )
@@ -620,9 +340,13 @@ data class GameSessionState(
     val holdPiece: PieceType? = null,
     val holdUsedThisTurn: Boolean = false,
     val gameMode: GameMode = GameMode.CASUAL,
+    val playCategory: PlayCategory = PlayCategory.FREE_PLAY,
     val score: Int = 0,
     val level: Int = 1,
     val lines: Int = 0,
+    val storyLinesInChapter: Int = 0,
+    val storyLinesTarget: Int = 0,
+    val storyChapterTitle: String = "",
     val combo: Int = 0,
     val backToBack: Boolean = false,
     val lastActionBadge: String? = null,
@@ -630,9 +354,13 @@ data class GameSessionState(
     val running: Boolean = false,
     val paused: Boolean = false,
     val gameOver: Boolean = false,
+    val convergenceVictory: Boolean = false,
+    val bossRushVictory: Boolean = false,
+    val bossRushFinalRank: String = "",
     val qualifiesForHighScore: Boolean = false,
     val scoreSubmitted: Boolean = false,
-    val lastClearedRows: List<Int> = emptyList()
+    val lastClearedRows: List<Int> = emptyList(),
+    val bossState: BossSessionState = BossSessionState()
 ) {
     companion object {
         private val EMPTY_BOARD: List<List<PieceType?>> =
@@ -676,7 +404,11 @@ data class DialogueState(
     val reactionToken: Int = 0,
     val reactionType: ShopkeeperReaction = ShopkeeperReaction.NONE,
     val activeAction: ShopkeeperAction = ShopkeeperAction.NONE,
-    val actionToken: Int = 0
+    val actionToken: Int = 0,
+    val activeChainId: String? = null,
+    val chainStepIndex: Int = 0,
+    val chainTotalSteps: Int = 0,
+    val speakerLabel: String? = null
 )
 
 sealed class StarfallRoute(val route: String) {
@@ -688,4 +420,7 @@ sealed class StarfallRoute(val route: String) {
     data object Settings : StarfallRoute("settings")
     data object HighScores : StarfallRoute("highscores")
     data object Achievements : StarfallRoute("achievements")
+    data object LoreBook : StarfallRoute("lore_book")
+    data object CharacterCreator : StarfallRoute("story_character_creator")
+    data object StoryTutorial : StarfallRoute("story_tutorial")
 }

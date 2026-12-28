@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.example.model.BlockCreationOverride
+import com.example.model.BlockCreationSlot
+import com.example.model.HexColorUtils
 import com.example.model.StarfallThemeOption
 import kotlin.random.Random
 
@@ -36,8 +39,13 @@ private data class StarParticle(
 fun StarfieldBackground(
     themeOption: StarfallThemeOption,
     photoSensitivity: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    creationOverrides: Map<String, BlockCreationOverride> = emptyMap()
 ) {
+    val customThemeTint = remember(themeOption, creationOverrides) {
+        val hex = creationOverrides[BlockCreationOverride.buildKey(BlockCreationSlot.THEME, themeOption.id)]?.customColorHex
+        hex?.let { HexColorUtils.parseColorIntOrNull(it)?.let { c -> Color(c) } }
+    }
     val stars = remember {
         val rng = Random(42)
         List(45) {
@@ -138,6 +146,33 @@ fun StarfieldBackground(
                         0.0f to Color(0xFF15020C),
                         0.55f to Color(0xFF09010B),
                         1.0f to Color(0xFF040006)
+                    )
+                )
+            )
+            StarfallThemeOption.CelestialSanctum -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF19123B),
+                        0.5f to Color(0xFF23184E),
+                        1.0f to Color(0xFF0A081A)
+                    )
+                )
+            )
+            StarfallThemeOption.DarkNova -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF1A040E),
+                        0.52f to Color(0xFF2D0A1B),
+                        1.0f to Color(0xFF07020A)
+                    )
+                )
+            )
+            StarfallThemeOption.TwinHarmony -> Modifier.background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF1E1338),
+                        0.5f to Color(0xFF0E1D34),
+                        1.0f to Color(0xFF070614)
                     )
                 )
             )
@@ -255,6 +290,33 @@ fun StarfieldBackground(
                         Offset(w * 0.5f, h * 0.26f),
                         maxDim * 0.54f
                     )
+                    StarfallThemeOption.CelestialSanctum -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66FFE57F), Color(0x337E4FFF), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.24f),
+                            radius = maxDim * 0.56f
+                        ),
+                        Offset(w * 0.5f, h * 0.24f),
+                        maxDim * 0.56f
+                    )
+                    StarfallThemeOption.DarkNova -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66FF4D6D), Color(0x337C123A), Color.Transparent),
+                            center = Offset(w * 0.48f, h * 0.30f),
+                            radius = maxDim * 0.56f
+                        ),
+                        Offset(w * 0.48f, h * 0.30f),
+                        maxDim * 0.56f
+                    )
+                    StarfallThemeOption.TwinHarmony -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x66FFD56B), Color.Transparent),
+                            center = Offset(w * 0.24f, h * 0.24f),
+                            radius = maxDim * 0.52f
+                        ),
+                        Offset(w * 0.24f, h * 0.24f),
+                        maxDim * 0.52f
+                    )
                     StarfallThemeOption.Glitched -> Triple(
                         Brush.radialGradient(
                             colors = listOf(Color(0x5500F0FF), Color(0x285BFF7B), Color.Transparent),
@@ -321,6 +383,15 @@ fun StarfieldBackground(
                         Offset(w * 0.5f, h * 0.82f),
                         maxDim * 0.48f
                     )
+                    StarfallThemeOption.TwinHarmony -> Triple(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x5500E5FF), Color.Transparent),
+                            center = Offset(w * 0.78f, h * 0.76f),
+                            radius = maxDim * 0.50f
+                        ),
+                        Offset(w * 0.78f, h * 0.76f),
+                        maxDim * 0.50f
+                    )
                     StarfallThemeOption.Glitched -> Triple(
                         Brush.radialGradient(
                             colors = listOf(Color(0x55FF2B60), Color.Transparent),
@@ -339,6 +410,9 @@ fun StarfieldBackground(
                     }
                     nebula2?.let { (brush, center, radius) ->
                         drawCircle(brush = brush, radius = radius, center = center)
+                    }
+                    if (customThemeTint != null) {
+                        drawRect(color = customThemeTint.copy(alpha = 0.18f), size = size)
                     }
                     if (themeOption == StarfallThemeOption.Handheld89) {
                         val step = 18.dp.toPx()

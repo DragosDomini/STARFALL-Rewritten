@@ -1,42 +1,60 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.MusicMode
 import com.example.audio.SfxType
 import com.example.audio.StarfallAudioEngine
+import com.example.data.CloudSyncUiState
+import com.example.data.PlayGamesCloudManager
 import com.example.data.SaveCodec
 import com.example.data.StarfallRepository
+import com.example.game.BossEngine
+import com.example.game.CutsceneBeat
+import com.example.game.DialogueChain
+import com.example.game.DialogueEngine
+import com.example.game.DialogueEntry
+import com.example.game.TetrisEngine
 import com.example.model.AchievementDef
 import com.example.model.ActivePiece
-import com.example.model.BOARD_HEIGHT
-import com.example.model.BOARD_WIDTH
+import com.example.model.BlockCreationOverride
+import com.example.model.BlockCreationSlot
 import com.example.model.BlockSfxPackOption
 import com.example.model.BlockSkinOption
+import com.example.model.BlockTextureOption
+import com.example.model.BossId
+import com.example.model.BossSessionState
+import com.example.model.CharacterItemDef
+import com.example.model.CharacterItemSlot
 import com.example.model.ClearFxOption
 import com.example.model.DialogueState
 import com.example.model.EVIL_SHOP_REVEAL_COST
 import com.example.model.GameMode
+import com.example.model.GameSessionState
 import com.example.model.GameplayMusicTrack
 import com.example.model.GhostStyleOption
+import com.example.model.HexColorUtils
+import com.example.model.HighScoreEntry
+import com.example.model.ParticleStyleOption
+import com.example.model.PieceType
+import com.example.model.PlayCategory
+import com.example.model.PlayerModelConfig
+import com.example.model.STARFALL_ACHIEVEMENTS
+import com.example.model.STARFALL_STORY_LEVELS
+import com.example.model.SaveData
+import com.example.model.SecretLoreGates
 import com.example.model.ShopkeeperAction
 import com.example.model.ShopkeeperReaction
-import com.example.model.GameSessionState
-import com.example.model.HighScoreEntry
-import com.example.model.PieceType
-import com.example.model.STARFALL_ACHIEVEMENTS
-import com.example.model.SaveData
+import com.example.model.StarfallCollectionDef
 import com.example.model.StarfallThemeOption
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import kotlin.math.sin
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import com.example.model.StoryLevelDef
+import com.example.model.UiBorderOption
+import com.example.model.UiButtonOption
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,13 +67,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
+
+enum class CutsceneKind {
+    RECONCILIATION,
+    COMBINED_INTRO,
+    CONVERGENCE_DEFEAT
+}
+
+data class ActiveCutsceneState(
+    val kind: CutsceneKind,
+    val beats: List<CutsceneBeat>,
+    val stepIndex: Int = 0
+)
 
 class StarfallViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = StarfallRepository(application)
     val audio = StarfallAudioEngine(application)
+    private val cloudManager = PlayGamesCloudManager(application)
 
     private val _saveState = MutableStateFlow(SaveData())
     val saveState: StateFlow<SaveData> = _saveState.asStateFlow()
@@ -63,116 +92,113 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     private val _customBlockBitmap = MutableStateFlow<ImageBitmap?>(null)
     val customBlockBitmap: StateFlow<ImageBitmap?> = _customBlockBitmap.asStateFlow()
 
+    private val _creationImages = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val creationImages: StateFlow<Map<String, ImageBitmap>> = _creationImages.asStateFlow()
+
     private val _gameState = MutableStateFlow(GameSessionState())
     val gameState: StateFlow<GameSessionState> = _gameState.asStateFlow()
 
     private val _dialogueState = MutableStateFlow(DialogueState())
     val dialogueState: StateFlow<DialogueState> = _dialogueState.asStateFlow()
 
-    private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _evilDialogueState = MutableStateFlow(DialogueState())
+    val evilDialogueState: StateFlow<DialogueState> = _evilDialogueState.asStateFlow()
+
+    private val _combinedDialogueState = MutableStateFlow(DialogueState())
+    val combinedDialogueState: StateFlow<DialogueState> = _combinedDialogueState.asStateFlow()
+
+    private val _activeCutscene = MutableStateFlow<ActiveCutsceneState?>(null)
+    val activeCutscene: StateFlow<ActiveCutsceneState?> = _activeCutscene.asStateFlow()
+
+    val cloudSyncState: StateFlow<CloudSyncUiState> = cloudManager.uiState
+
+    private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
 
-    private val _achievementUnlocked = MutableSharedFlow<AchievementDef>(extraBufferCapacity = 12)
+    private val _achievementUnlocked = MutableSharedFlow<AchievementDef>(extraBufferCapacity = 16)
     val achievementUnlocked: SharedFlow<AchievementDef> = _achievementUnlocked.asSharedFlow()
 
     val previewingTrackId: StateFlow<String?> = audio.previewingTrackId
 
-    private val _evilDialogueState = MutableStateFlow(DialogueState())
-    val evilDialogueState: StateFlow<DialogueState> = _evilDialogueState.asStateFlow()
-
     private var gameLoopJob: Job? = null
     private var lockDelayJob: Job? = null
+    private var bossTickJob: Job? = null
     private var badgeClearJob: Job? = null
+    private var clearFlashJob: Job? = null
     private var dialogueJob: Job? = null
     private var evilDialogueJob: Job? = null
-    private var clearFlashJob: Job? = null
+    private var combinedDialogueJob: Job? = null
+
     private var reactionCounter = 0
     private var evilReactionCounter = 0
+    private var combinedReactionCounter = 0
     private var voiceStartedForCurrentDialogue = false
     private var evilVoiceStartedForCurrentDialogue = false
 
-    // Official Tetris Guideline 7-bag randomizer & placement tracking
+    private var activeCosmicChain: DialogueChain? = null
+    private var activeEvilChain: DialogueChain? = null
+    private var activeCombinedChain: DialogueChain? = null
+
     private val pieceBag = ArrayDeque<PieceType>()
     private var lastActionWasRotation = false
     private var lockResetCount = 0
     private var piecesLockedInRun = 0
+    private var bossStrikeCount = 0
     private var isLockTimerActive = false
-
-    private val evilLockedRiddles = listOf(
-        "* Two glowing coals stare out from endless night.\n\n\"Two glowing coals stare out from endless night; feed me four sixes to shatter second sight.\"",
-        "* A cold whisper drifts out of the pitch-black void.\n\n\"Three sixes wait behind a fourth six's gate; pay what darkness asks and seal your fate.\"",
-        "* The unseen watcher blinks without a sound.\n\n\"What sleeps unseen behind a pitch black wall? Four sixes of starlight summon my true hall.\""
-    )
-    private val evilGreetDialogue = listOf(
-        "* The rift hums behind his cracked glasses.\n\n\"One road crawls slow while mercy holds your hand; the faster path drips ember from the sand. Which road feeds me?\"",
-        "* He taps a claw against an obsidian shard.\n\n\"Surrender soft brakes, let gravity run wild; only in storm is cold blue ash compiled.\"",
-        "* His crimson eyes narrow with a sly grin.\n\n\"I bear his horns, his cloak, his shattered frame, yet trade in storms and whisper in the flame. Who stands before you?\"",
-        "* Violet dust swirls beneath a fallen crown.\n\n\"Spin a purple cross inside three stubborn walls; fortune answers where the twisted shadow falls.\""
-    )
-    private val evilAnnoyedDialogue = listOf(
-        "* Static crackles through his horns.\n\n\"Poke the ember twice and ask why fingers burn; tempt the falling sky and watch how fast stones turn.\"",
-        "* His smirk fades into a razor glare.\n\n\"Noise without tribute, knocking with bare hands; even cracked-glass twins lose patience where he stands.\""
-    )
-    private val evilBrokeDialogue = listOf(
-        "* He chuckles coldly behind cracked lenses.\n\n\"Common starlight glitters bright yet buys no shadow gear; brave the swift path where no slow drop dares appear.\"",
-        "* Crimson runes flare across his waistcoat.\n\n\"Empty hollow palms can bargain all night long; earn cold blue ash where gravity strikes strong.\""
-    )
-
-    private val normalDialogue = listOf(
-        "* The shopkeeper looks up from the counter.\n\n\"Welcome.\"",
-        "* The shopkeeper smiles.\n\n\"Take your time.\"",
-        "* The shopkeeper straightens a few things on the stand.\n\n\"See anything you like?\""
-    )
-
-    private val peevedDialogue = listOf(
-        "* The shopkeeper watches you for a moment.\n\n\"...again?\"",
-        "* The shopkeeper slowly looks up.\n\n\"I am still here.\"",
-        "* The shopkeeper sighs.\n\n\"You could actually buy something.\""
-    )
-
-    private val poorDialogue = listOf(
-        "* The shopkeeper looks at your Stardust.\n\n\"Sorry, I don't give credit. Come back when you are a little mmmmm richer.\"",
-        "* The shopkeeper checks the price, then looks back at you.\n\n\"You are a little short.\"",
-        "* The shopkeeper folds their arms.\n\n\"Come back when you have enough Stardust.\""
-    )
+    private var lastRoute: String? = null
+    private var combinedShopOpen = false
+    private var cachedActivity: Activity? = null
 
     init {
         viewModelScope.launch {
             val loaded = repository.saveFlow.first()
             _saveState.value = loaded
             syncAudioSettings(loaded)
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            val file = File(context.filesDir, "custom_block.png")
-            if (file.exists()) {
-                runCatching {
-                    val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                    if (bmp != null) {
-                        _customBlockBitmap.value = bmp.asImageBitmap()
-                    }
-                }
-            }
+            loadCreationImages(loaded.creationOverrides)
         }
         viewModelScope.launch {
             audio.voiceAmplitude.collect { amp ->
                 _dialogueState.update { it.copy(voiceAmplitude = amp) }
+                if (combinedShopOpen) {
+                    _combinedDialogueState.update { it.copy(voiceAmplitude = amp) }
+                }
             }
         }
         viewModelScope.launch {
             audio.isVoicePlaying.collect { playing ->
                 _dialogueState.update { it.copy(isSpeaking = playing) }
+                if (combinedShopOpen) {
+                    _combinedDialogueState.update { it.copy(isSpeaking = playing) }
+                }
             }
         }
         viewModelScope.launch {
             audio.evilVoiceAmplitude.collect { amp ->
                 _evilDialogueState.update { it.copy(voiceAmplitude = amp) }
+                if (combinedShopOpen) {
+                    _combinedDialogueState.update { it.copy(voiceAmplitude = amp) }
+                }
             }
         }
         viewModelScope.launch {
             audio.isEvilVoicePlaying.collect { playing ->
                 _evilDialogueState.update { it.copy(isSpeaking = playing) }
+                if (combinedShopOpen) {
+                    _combinedDialogueState.update { it.copy(isSpeaking = playing) }
+                }
             }
+        }
+    }
+
+    private fun loadCreationImages(overrides: Map<String, BlockCreationOverride>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = CustomImageStore.loadAll(getApplication(), overrides)
+            _creationImages.value = loaded
+            val legacyKey = BlockCreationOverride.buildKey(
+                BlockCreationSlot.BLOCK_SKIN,
+                BlockSkinOption.BlockOfCreation.id
+            )
+            _customBlockBitmap.value = loaded[legacyKey]
         }
     }
 
@@ -189,10 +215,29 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    private fun updateAndPersist(transform: (SaveData) -> SaveData) {
-        val updated = transform(_saveState.value)
+    private fun updateAndPersist(markModified: Boolean = true, transform: (SaveData) -> SaveData) {
+        val prev = _saveState.value
+        val raw = transform(prev)
+        val updated = if (markModified) {
+            raw.copy(
+                lastModifiedMs = System.currentTimeMillis(),
+                pendingCloudUpload = true
+            )
+        } else {
+            raw
+        }
         _saveState.value = updated
-        syncAudioSettings(updated)
+        val audioChanged = prev.music != updated.music ||
+            prev.sfx != updated.sfx ||
+            prev.muted != updated.muted ||
+            prev.musicVolume != updated.musicVolume ||
+            prev.sfxVolume != updated.sfxVolume ||
+            prev.musicTrack != updated.musicTrack ||
+            prev.blockSfxPack != updated.blockSfxPack ||
+            prev.ownedMusicTracks != updated.ownedMusicTracks
+        if (audioChanged) {
+            syncAudioSettings(updated)
+        }
         viewModelScope.launch {
             repository.persist(updated)
         }
@@ -211,14 +256,32 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     private fun notifyUnlockedAchievements(keys: List<String>) {
         if (keys.isEmpty()) return
-        var anyEmitted = false
+        var any = false
         for (key in keys) {
             val def = STARFALL_ACHIEVEMENTS.firstOrNull { it.key == key } ?: continue
             _achievementUnlocked.tryEmit(def)
-            anyEmitted = true
+            any = true
         }
-        if (anyEmitted) {
-            audio.playAchievementSfx()
+        if (any) audio.playAchievementSfx()
+    }
+
+    private fun applyMutationResult(result: SaveMutationResult) {
+        _saveState.value = result.nextSave.copy(
+            lastModifiedMs = System.currentTimeMillis(),
+            pendingCloudUpload = true
+        )
+        syncAudioSettings(_saveState.value)
+        viewModelScope.launch {
+            repository.persist(_saveState.value)
+        }
+        notifyUnlockedAchievements(result.newlyUnlockedAchievements)
+        if (result.triggeredReconciliation) {
+            _activeCutscene.value = ActiveCutsceneState(
+                kind = CutsceneKind.RECONCILIATION,
+                beats = DialogueEngine.reconciliationCutsceneBeats,
+                stepIndex = 0
+            )
+            _statusMessage.tryEmit("Brothers Reconciled! Twin Star Emporium unlocked in Inventory!")
         }
     }
 
@@ -231,71 +294,24 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onLogoEasterEgg() {
-        val newlyUnlocked = mutableListOf<String>()
-        var firstGlitchUnlock = false
-        updateAndPersist { save ->
-            val newAchievements = save.achievements.toMutableMap()
-            unlockAchievementIfNeeded(newAchievements, "tetriminoSeven", newlyUnlocked)
-
-            val themeId = StarfallThemeOption.Glitched.id
-            val skinId = BlockSkinOption.Glitched.id
-            val fxId = ClearFxOption.Glitched.id
-            val sfxId = BlockSfxPackOption.Glitched.id
-            val trackId = GameplayMusicTrack.Glitched.id
-
-            val wasAllOwned = themeId in save.ownedThemes &&
-                skinId in save.ownedBlockSkins &&
-                fxId in save.ownedClearFx &&
-                sfxId in save.ownedBlockSfxPacks &&
-                trackId in save.ownedMusicTracks
-            firstGlitchUnlock = !wasAllOwned
-
-            val updatedThemes = (save.ownedThemes + themeId).distinct()
-            val updatedSkins = (save.ownedBlockSkins + skinId).distinct()
-            val updatedFx = (save.ownedClearFx + fxId).distinct()
-            val updatedSfx = (save.ownedBlockSfxPacks + sfxId).distinct()
-            val updatedTracks = (save.ownedMusicTracks + trackId).distinct()
-
-            if (firstGlitchUnlock) {
-                save.copy(
-                    ownedThemes = updatedThemes,
-                    ownedBlockSkins = updatedSkins,
-                    ownedClearFx = updatedFx,
-                    ownedBlockSfxPacks = updatedSfx,
-                    ownedMusicTracks = updatedTracks,
-                    theme = themeId,
-                    blockSkin = skinId,
-                    clearFx = fxId,
-                    blockSfxPack = sfxId,
-                    musicTrack = trackId,
-                    achievements = newAchievements
-                )
-            } else {
-                save.copy(
-                    ownedThemes = updatedThemes,
-                    ownedBlockSkins = updatedSkins,
-                    ownedClearFx = updatedFx,
-                    ownedBlockSfxPacks = updatedSfx,
-                    ownedMusicTracks = updatedTracks,
-                    achievements = newAchievements
-                )
-            }
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        if (firstGlitchUnlock) {
+        val (next, unlocked) = LoadoutAndShopReducer.grantGlitchedBundle(_saveState.value)
+        val newlyUnlockedNow = unlocked.isNotEmpty()
+        updateAndPersist { next }
+        notifyUnlockedAchievements(unlocked)
+        if (newlyUnlockedNow) {
             _statusMessage.tryEmit("Gl1tch3d bundle unlocked & equipped!")
+        } else {
+            _statusMessage.tryEmit("Gl1tch3d signal detected.")
         }
     }
 
     // =========================================================
-    // GAME LIFECYCLE
+    // MODE, STORY, BOSS RUSH & GAME LIFECYCLE
     // =========================================================
 
     private fun drawFromBag(): PieceType {
         if (pieceBag.isEmpty()) {
-            val shuffled = PieceType.entries.toMutableList()
-            shuffled.shuffle()
-            pieceBag.addAll(shuffled)
+            pieceBag.addAll(TetrisEngine.nextBag())
         }
         return pieceBag.removeFirst()
     }
@@ -313,41 +329,161 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         audio.playSfx(SfxType.MENU)
     }
 
-    fun startGame(explicitMode: GameMode? = null) {
+    fun setPlayCategory(category: PlayCategory) {
+        if (category == PlayCategory.BOSS_RUSH && !_saveState.value.bossRushUnlocked) {
+            _statusMessage.tryEmit("Defeat The Convergence in Story Mode to unlock Boss Rush.")
+            return
+        }
+        updateAndPersist { it.copy(playCategory = category.id) }
+        audio.playSfx(SfxType.MENU)
+    }
+
+    fun resetStoryProgress() {
+        updateAndPersist {
+            it.copy(
+                storyCurrentLevel = 1,
+                storyHighestLevelCleared = 0,
+                storyCharacterCreated = false,
+                storyTutorialCompleted = false
+            )
+        }
+        audio.playSfx(SfxType.MENU)
+        _statusMessage.tryEmit("Story progress reset. Pilot creation and training required.")
+    }
+
+    fun completeStoryCharacterCreation(callsign: String, config: PlayerModelConfig) {
+        val cleaned = callsign.trim().take(16)
+        if (cleaned.isEmpty()) return
+        val owned = _saveState.value.ownedCharacterItems
+        val sanitized = config.copy(
+            headId = config.headId.takeIf { it in owned } ?: "head_pilot",
+            faceId = config.faceId.takeIf { it in owned } ?: "face_determined",
+            hairId = config.hairId.takeIf { it in owned } ?: "hair_classic",
+            outfitId = config.outfitId.takeIf { it in owned } ?: "outfit_cadet",
+            accessoryId = config.accessoryId.takeIf { it in owned } ?: "acc_none",
+            materialId = config.materialId.takeIf { it in owned } ?: "mat_matte",
+            primaryColorHex = HexColorUtils.normalizeHex(config.primaryColorHex, "#8F68FF"),
+            accentColorHex = HexColorUtils.normalizeHex(config.accentColorHex, "#FFE15B")
+        )
+        updateAndPersist {
+            it.copy(
+                pilotCallsign = cleaned,
+                playerModel = sanitized,
+                storyCharacterCreated = true
+            )
+        }
+        audio.playSfx(SfxType.MENU)
+        _statusMessage.tryEmit("Pilot $cleaned registered! Begin flight training.")
+    }
+
+    fun completeStoryTutorial() {
+        updateAndPersist {
+            it.copy(storyTutorialCompleted = true)
+        }
+        audio.playSfx(SfxType.LINE_CLEAR)
+        _statusMessage.tryEmit("Flight training complete! Entering Chapter 1.")
+    }
+
+    private fun storyDefForLevel(level: Int): StoryLevelDef {
+        val clamped = level.coerceIn(1, STARFALL_STORY_LEVELS.size)
+        return STARFALL_STORY_LEVELS.first { it.level == clamped }
+    }
+
+    fun startGame(
+        explicitMode: GameMode? = null,
+        explicitCategory: PlayCategory? = null
+    ) {
         gameLoopJob?.cancel()
         lockDelayJob?.cancel()
+        bossTickJob?.cancel()
         badgeClearJob?.cancel()
+        clearFlashJob?.cancel()
         audio.stopGameEndMusic()
         audio.playSfx(SfxType.MENU)
 
-        val mode = explicitMode ?: GameMode.fromId(_saveState.value.gameMode)
-        if (explicitMode != null && _saveState.value.gameMode != mode.id) {
-            updateAndPersist { it.copy(gameMode = mode.id) }
+        val save = _saveState.value
+        val mode = explicitMode ?: GameMode.fromId(save.gameMode)
+        val requestedCategory = explicitCategory ?: PlayCategory.fromId(save.playCategory)
+        val category = if (requestedCategory == PlayCategory.BOSS_RUSH && !save.bossRushUnlocked) {
+            PlayCategory.FREE_PLAY
+        } else {
+            requestedCategory
+        }
+
+        if (save.gameMode != mode.id || save.playCategory != category.id) {
+            updateAndPersist { it.copy(gameMode = mode.id, playCategory = category.id) }
         }
 
         pieceBag.clear()
         lastActionWasRotation = false
         lockResetCount = 0
         piecesLockedInRun = 0
+        bossStrikeCount = 0
         isLockTimerActive = false
 
         val firstType = drawFromBag()
         val queue = fillNextQueue(emptyList())
         val firstPiece = ActivePiece(firstType)
         val nextPiece = ActivePiece(queue.first())
-        val emptyBoard = GameSessionState.emptyBoard()
+
+        val initialLevel: Int
+        val chapterTitle: String
+        val linesTarget: Int
+        val bossState: BossSessionState
+
+        when (category) {
+            PlayCategory.FREE_PLAY -> {
+                initialLevel = 1
+                chapterTitle = ""
+                linesTarget = 0
+                bossState = BossSessionState()
+                audio.setBossMusicContext(null, 1)
+            }
+            PlayCategory.STORY -> {
+                val chapter = storyDefForLevel(save.storyCurrentLevel)
+                initialLevel = chapter.level
+                chapterTitle = chapter.chapterTitle
+                linesTarget = chapter.linesToClear
+                val boss = chapter.bossAfterLevel
+                if (boss != null && chapter.level >= 15) {
+                    bossState = BossEngine.createInitialState(boss)
+                    audio.setBossMusicContext(boss, 1)
+                } else {
+                    bossState = BossSessionState()
+                    audio.setBossMusicContext(null, 1)
+                }
+            }
+            PlayCategory.BOSS_RUSH -> {
+                val firstBoss = BossId.bossRushOrder.first()
+                initialLevel = 10
+                chapterTitle = "BOSS RUSH 1/${BossId.bossRushOrder.size}"
+                linesTarget = 0
+                bossState = BossEngine.createInitialState(
+                    bossId = firstBoss,
+                    playerHp = 100,
+                    bossRushIndex = 0,
+                    bossRushTotal = BossId.bossRushOrder.size,
+                    bossRushElapsedMs = 0L
+                )
+                audio.setBossMusicContext(firstBoss, 1)
+            }
+        }
 
         _gameState.value = GameSessionState(
-            board = emptyBoard,
+            board = GameSessionState.emptyBoard(),
             current = firstPiece,
             next = nextPiece,
             nextQueue = queue,
             holdPiece = null,
             holdUsedThisTurn = false,
             gameMode = mode,
+            playCategory = category,
             score = 0,
-            level = 1,
+            level = initialLevel,
             lines = 0,
+            storyLinesInChapter = 0,
+            storyLinesTarget = linesTarget,
+            storyChapterTitle = chapterTitle,
             combo = 0,
             backToBack = false,
             lastActionBadge = null,
@@ -355,28 +491,43 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             running = true,
             paused = false,
             gameOver = false,
+            convergenceVictory = false,
+            bossRushVictory = false,
+            bossRushFinalRank = "",
             qualifiesForHighScore = false,
-            scoreSubmitted = false
+            scoreSubmitted = false,
+            bossState = bossState
         )
 
         audio.setGameplayMusicActive(true)
         launchGameLoop()
+        if (bossState.active) {
+            launchBossTickLoop()
+        }
     }
 
     fun exitToMenu() {
         gameLoopJob?.cancel()
         lockDelayJob?.cancel()
+        bossTickJob?.cancel()
         badgeClearJob?.cancel()
+        clearFlashJob?.cancel()
         isLockTimerActive = false
+        audio.setBossMusicContext(null, 1)
         audio.stopGameEndMusic()
         audio.playSfx(SfxType.MENU)
         _gameState.update {
-            it.copy(running = false, paused = false, gameOver = false)
+            it.copy(
+                running = false,
+                paused = false,
+                gameOver = false,
+                convergenceVictory = false,
+                bossRushVictory = false
+            )
         }
         audio.setMusicMode(MusicMode.MENU)
+        maybeAutoSyncCloud()
     }
-
-    private var lastRoute: String? = null
 
     fun onScreenChanged(route: String?) {
         lastRoute = route
@@ -392,7 +543,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             "menu", "settings", "highscores", "achievements", "inventory" -> {
-                audio.setMusicMode(MusicMode.MENU)
+                if (combinedShopOpen && route == "inventory") {
+                    audio.setMusicMode(MusicMode.COMBINED_SHOP)
+                } else {
+                    audio.setMusicMode(MusicMode.MENU)
+                }
             }
             else -> Unit
         }
@@ -417,11 +572,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     fun togglePause() {
         val g = _gameState.value
         if (!g.running || g.gameOver) return
-        if (g.paused) {
-            resumeGame()
-        } else {
-            pauseGame(playSound = true)
-        }
+        if (g.paused) resumeGame() else pauseGame(playSound = true)
     }
 
     private fun pauseGame(playSound: Boolean) {
@@ -439,25 +590,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         audio.setGameplayMusicActive(true)
         audio.playReversedUnpause()
         val cur = g.current
-        if (cur != null && collides(g.board, cur, 0, 1, cur.matrix)) {
-            scheduleLockDelay(g.gameMode)
+        if (cur != null && TetrisEngine.collides(g.board, cur, 0, 1, g.bossState.hazardCells)) {
+            scheduleLockDelay(g.gameMode, g.bossState.lockDelayHalved)
         }
-    }
-
-    /**
-     * Official Tetris Guideline marathon gravity formula scaled per mode.
-     * Casual: 1.0x | Veteran: 0.42x (fast, no soft drop, earns Quantum Dust)
-     */
-    private fun gravityIntervalMs(level: Int, mode: GameMode): Long {
-        val lvl = level.coerceIn(1, 20)
-        val seconds = (0.8 - (lvl - 1) * 0.007).pow((lvl - 1).toDouble()).coerceAtLeast(0.05)
-        val baseMs = (seconds * 1000.0).roundToLong()
-        val scaled = (baseMs * mode.gravityMultiplier).roundToLong()
-        val minMs = when (mode) {
-            GameMode.CASUAL -> 65L
-            GameMode.VETERAN -> 38L
-        }
-        return scaled.coerceAtLeast(minMs)
     }
 
     private fun launchGameLoop() {
@@ -466,7 +601,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             while (true) {
                 val g = _gameState.value
                 if (!g.running || g.gameOver) break
-                val intervalMs = gravityIntervalMs(g.level, g.gameMode)
+                val intervalMs = TetrisEngine.dropIntervalMs(
+                    level = g.level,
+                    mode = g.gameMode,
+                    gravityOverdrive = g.bossState.gravityOverdriveActive
+                )
                 delay(intervalMs)
                 val latest = _gameState.value
                 if (latest.running && !latest.paused && !latest.gameOver) {
@@ -476,15 +615,59 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun scheduleLockDelay(mode: GameMode) {
+    private fun launchBossTickLoop() {
+        bossTickJob?.cancel()
+        bossTickJob = viewModelScope.launch {
+            val tickMs = 100L
+            while (true) {
+                delay(tickMs)
+                val g = _gameState.value
+                if (!g.running || g.gameOver) break
+                if (g.paused || !g.bossState.active) continue
+
+                val res = BossEngine.tickTimer(
+                    state = g.bossState,
+                    deltaMs = tickMs,
+                    board = g.board,
+                    strikeCount = bossStrikeCount
+                )
+                val struck = res.nextBossState.attackCountdownMs > g.bossState.attackCountdownMs + 1000L
+                if (struck) {
+                    bossStrikeCount += 1
+                    audio.playSfx(SfxType.EVIL_TAP)
+                }
+                if (res.playerDefeated) {
+                    triggerGameOver(
+                        finalBoard = res.nextBoard,
+                        finalScore = g.score,
+                        finalLevel = g.level,
+                        finalLines = g.lines,
+                        finalCombo = g.combo,
+                        quantumEarned = g.quantumDustEarnedThisRun
+                    )
+                    break
+                } else {
+                    _gameState.update {
+                        it.copy(
+                            board = res.nextBoard,
+                            bossState = res.nextBossState
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleLockDelay(mode: GameMode, halved: Boolean) {
         lockDelayJob?.cancel()
         isLockTimerActive = true
+        val effectiveDelay = if (halved) (mode.lockDelayMs / 2L).coerceAtLeast(140L) else mode.lockDelayMs
         lockDelayJob = viewModelScope.launch {
-            delay(mode.lockDelayMs)
+            delay(effectiveDelay)
             val latest = _gameState.value
             val piece = latest.current
             if (latest.running && !latest.paused && !latest.gameOver && piece != null) {
-                if (collides(latest.board, piece, 0, 1, piece.matrix)) {
+                if (TetrisEngine.collides(latest.board, piece, 0, 1, latest.bossState.hazardCells)) {
                     isLockTimerActive = false
                     lockPiece(latest, piece, addedScore = 0)
                 } else {
@@ -496,14 +679,19 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun onPieceManipulated(board: List<List<PieceType?>>, piece: ActivePiece, mode: GameMode) {
-        val grounded = collides(board, piece, 0, 1, piece.matrix)
+    private fun onPieceManipulated(
+        board: List<List<PieceType?>>,
+        piece: ActivePiece,
+        mode: GameMode,
+        bossState: BossSessionState
+    ) {
+        val grounded = TetrisEngine.collides(board, piece, 0, 1, bossState.hazardCells)
         if (grounded) {
             if (!isLockTimerActive) {
-                scheduleLockDelay(mode)
+                scheduleLockDelay(mode, bossState.lockDelayHalved)
             } else if (lockResetCount < mode.maxLockResets) {
                 lockResetCount += 1
-                scheduleLockDelay(mode)
+                scheduleLockDelay(mode, bossState.lockDelayHalved)
             }
         } else if (isLockTimerActive) {
             lockDelayJob?.cancel()
@@ -512,19 +700,19 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =========================================================
-    // GAME CONTROLS (OFFICIAL SRS TETRIS GUIDELINE)
+    // GAME CONTROLS (SRS VIA TetrisEngine)
     // =========================================================
 
     fun movePiece(dx: Int) {
         val g = _gameState.value
         if (!g.running || g.paused || g.gameOver) return
         val piece = g.current ?: return
-        if (!collides(g.board, piece, dx, 0, piece.matrix)) {
+        if (!TetrisEngine.collides(g.board, piece, dx, 0, g.bossState.hazardCells)) {
             val moved = piece.copy(x = piece.x + dx)
             lastActionWasRotation = false
             _gameState.update { it.copy(current = moved) }
             audio.playSfx(SfxType.MOVE)
-            onPieceManipulated(g.board, moved, g.gameMode)
+            onPieceManipulated(g.board, moved, g.gameMode, g.bossState)
         }
     }
 
@@ -532,23 +720,20 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val g = _gameState.value
         if (!g.running || g.paused || g.gameOver) return
         val piece = g.current ?: return
-        val rotated = piece.rotated(clockwise)
-        val kicks = PieceType.srsKicks(piece.type, piece.rotationIndex, rotated.rotationIndex)
-        for ((dx, dy) in kicks) {
-            if (!collides(g.board, piece, dx, dy, rotated.matrix)) {
-                val landed = rotated.copy(x = piece.x + dx, y = piece.y + dy)
-                lastActionWasRotation = true
-                _gameState.update { it.copy(current = landed) }
-                audio.playSfx(SfxType.ROTATE)
-                onPieceManipulated(g.board, landed, g.gameMode)
-                break
-            }
-        }
+        val result = TetrisEngine.tryRotate(g.board, piece, clockwise, g.bossState.hazardCells) ?: return
+        lastActionWasRotation = result.second
+        _gameState.update { it.copy(current = result.first) }
+        audio.playSfx(SfxType.ROTATE)
+        onPieceManipulated(g.board, result.first, g.gameMode, g.bossState)
     }
 
     fun holdPiece() {
         val g = _gameState.value
         if (!g.running || g.paused || g.gameOver || g.holdUsedThisTurn) return
+        if (g.bossState.holdLockedByBoss) {
+            showActionBadge("HOLD SEALED!")
+            return
+        }
         val current = g.current ?: return
         lockDelayJob?.cancel()
         isLockTimerActive = false
@@ -561,7 +746,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             val spawnType = queue.first()
             val remaining = fillNextQueue(queue.drop(1))
             val nextSpawn = ActivePiece(spawnType)
-            if (collides(g.board, nextSpawn, 0, 0, nextSpawn.matrix)) {
+            if (TetrisEngine.collides(g.board, nextSpawn, 0, 0, g.bossState.hazardCells)) {
                 triggerGameOver(g.board, g.score, g.level, g.lines, g.combo, g.quantumDustEarnedThisRun)
                 return
             }
@@ -576,7 +761,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             }
         } else {
             val swapped = ActivePiece(existingHold)
-            if (collides(g.board, swapped, 0, 0, swapped.matrix)) {
+            if (TetrisEngine.collides(g.board, swapped, 0, 0, g.bossState.hazardCells)) {
                 triggerGameOver(g.board, g.score, g.level, g.lines, g.combo, g.quantumDustEarnedThisRun)
                 return
             }
@@ -593,27 +778,20 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
 
     fun softDrop() {
         val g = _gameState.value
-        if (!g.running || g.paused || g.gameOver) return
-        // Veteran mode disables SLOW (soft drop)
-        if (!g.gameMode.allowSoftDrop) return
+        if (!g.running || g.paused || g.gameOver || !g.gameMode.allowSoftDrop) return
         val piece = g.current ?: return
-        if (!collides(g.board, piece, 0, 1, piece.matrix)) {
+        if (!TetrisEngine.collides(g.board, piece, 0, 1, g.bossState.hazardCells)) {
             val moved = piece.copy(y = piece.y + 1)
             lastActionWasRotation = false
-            _gameState.update {
-                it.copy(
-                    current = moved,
-                    score = it.score + 1
-                )
-            }
-            if (collides(g.board, moved, 0, 1, moved.matrix)) {
-                if (!isLockTimerActive) scheduleLockDelay(g.gameMode)
+            _gameState.update { it.copy(current = moved, score = it.score + 1) }
+            if (TetrisEngine.collides(g.board, moved, 0, 1, g.bossState.hazardCells)) {
+                if (!isLockTimerActive) scheduleLockDelay(g.gameMode, g.bossState.lockDelayHalved)
             } else if (isLockTimerActive) {
                 lockDelayJob?.cancel()
                 isLockTimerActive = false
             }
         } else if (!isLockTimerActive) {
-            scheduleLockDelay(g.gameMode)
+            scheduleLockDelay(g.gameMode, g.bossState.lockDelayHalved)
         }
     }
 
@@ -621,18 +799,18 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val g = _gameState.value
         if (!g.running || g.paused || g.gameOver) return
         val piece = g.current ?: return
-        if (!collides(g.board, piece, 0, 1, piece.matrix)) {
+        if (!TetrisEngine.collides(g.board, piece, 0, 1, g.bossState.hazardCells)) {
             val moved = piece.copy(y = piece.y + 1)
             lastActionWasRotation = false
             _gameState.update { it.copy(current = moved) }
-            if (collides(g.board, moved, 0, 1, moved.matrix)) {
-                if (!isLockTimerActive) scheduleLockDelay(g.gameMode)
+            if (TetrisEngine.collides(g.board, moved, 0, 1, g.bossState.hazardCells)) {
+                if (!isLockTimerActive) scheduleLockDelay(g.gameMode, g.bossState.lockDelayHalved)
             } else if (isLockTimerActive) {
                 lockDelayJob?.cancel()
                 isLockTimerActive = false
             }
         } else if (!isLockTimerActive) {
-            scheduleLockDelay(g.gameMode)
+            scheduleLockDelay(g.gameMode, g.bossState.lockDelayHalved)
         }
     }
 
@@ -642,66 +820,12 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val piece = g.current ?: return
         lockDelayJob?.cancel()
         isLockTimerActive = false
-        var distance = 0
-        while (!collides(g.board, piece, 0, distance + 1, piece.matrix)) {
-            distance++
-        }
-        val landed = piece.copy(y = piece.y + distance)
-        if (distance > 0) {
-            lastActionWasRotation = false
-        }
+        val ghostY = TetrisEngine.computeGhostY(g.board, piece, g.bossState.hazardCells)
+        val distance = (ghostY - piece.y).coerceAtLeast(0)
+        val landed = piece.copy(y = ghostY)
+        if (distance > 0) lastActionWasRotation = false
         audio.playSfx(SfxType.DROP)
         lockPiece(g, landed, addedScore = distance * 2)
-    }
-
-    private fun collides(
-        board: List<List<PieceType?>>,
-        piece: ActivePiece,
-        dx: Int,
-        dy: Int,
-        matrix: List<List<Int>>
-    ): Boolean {
-        val rows = matrix.size
-        for (y in 0 until rows) {
-            val row = matrix[y]
-            val cols = row.size
-            val ny = piece.y + y + dy
-            for (x in 0 until cols) {
-                if (row[x] == 0) continue
-                val nx = piece.x + x + dx
-                if (nx < 0 || nx >= BOARD_WIDTH || ny >= BOARD_HEIGHT) {
-                    return true
-                }
-                if (ny >= 0 && board[ny][nx] != null) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    /**
-     * Exact official 3-corner T-Spin check around the T-piece center cell (x+1, y+1).
-     */
-    private fun isTSpin(board: List<List<PieceType?>>, piece: ActivePiece): Boolean {
-        if (piece.type != PieceType.T || !lastActionWasRotation) return false
-        val cx = piece.x + 1
-        val cy = piece.y + 1
-        val corners = arrayOf(
-            (cx - 1) to (cy - 1),
-            (cx + 1) to (cy - 1),
-            (cx - 1) to (cy + 1),
-            (cx + 1) to (cy + 1)
-        )
-        var occupied = 0
-        for ((x, y) in corners) {
-            if (x < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT) {
-                occupied++
-            } else if (y >= 0 && board[y][x] != null) {
-                occupied++
-            }
-        }
-        return occupied >= 3
     }
 
     private fun showActionBadge(label: String) {
@@ -719,155 +843,229 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         lockResetCount = 0
         piecesLockedInRun += 1
 
-        val wasTSpin = isTSpin(state.board, piece)
+        val outcome = TetrisEngine.lockAndEvaluate(
+            board = state.board,
+            piece = piece,
+            level = state.level,
+            combo = state.combo,
+            backToBack = state.backToBack,
+            lastActionWasRotation = lastActionWasRotation,
+            mode = state.gameMode,
+            hazardCells = state.bossState.hazardCells
+        )
         lastActionWasRotation = false
 
-        val mutableBoard = ArrayList<MutableList<PieceType?>>(BOARD_HEIGHT)
-        for (y in 0 until BOARD_HEIGHT) {
-            mutableBoard.add(ArrayList(state.board[y]))
-        }
+        val cleared = outcome.linesCleared
+        if (cleared > 0) audio.playSfx(SfxType.LINE_CLEAR)
 
-        val pMatrix = piece.matrix
-        val pRows = pMatrix.size
-        for (y in 0 until pRows) {
-            val pRow = pMatrix[y]
-            val pCols = pRow.size
-            for (x in 0 until pCols) {
-                if (pRow[x] != 0) {
-                    val by = piece.y + y
-                    val bx = piece.x + x
-                    if (by in 0 until BOARD_HEIGHT && bx in 0 until BOARD_WIDTH) {
-                        mutableBoard[by][bx] = piece.type
-                    }
-                }
-            }
-        }
-
-        val fullRows = ArrayList<Int>(4)
-        for (y in 0 until BOARD_HEIGHT) {
-            val row = mutableBoard[y]
-            var isFull = true
-            for (x in 0 until BOARD_WIDTH) {
-                if (row[x] == null) {
-                    isFull = false
-                    break
-                }
-            }
-            if (isFull) {
-                fullRows.add(y)
-            }
-        }
-
-        val cleared = fullRows.size
-        val newBoard = ArrayList<List<PieceType?>>(BOARD_HEIGHT)
-        for (i in 0 until cleared) {
-            newBoard.add(List(BOARD_WIDTH) { null })
-        }
-        for (y in 0 until BOARD_HEIGHT) {
-            if (y !in fullRows) {
-                newBoard.add(mutableBoard[y])
-            }
-        }
-
-        val mode = state.gameMode
-        var newScore = state.score + addedScore
-        var newLines = state.lines
-        var newCombo = state.combo
-        var newBackToBack = state.backToBack
-        var baseDust = 2 // Reward placing every tetrimino block
-        var earnedQuantumDust = 0
-        var badge: String? = null
-
-        if (cleared > 0) {
-            newLines += cleared
-            newCombo += 1
-            val isDifficult = cleared == 4 || wasTSpin
-            var linePoints = when {
-                wasTSpin && cleared == 1 -> 800
-                wasTSpin && cleared == 2 -> 1200
-                wasTSpin && cleared == 3 -> 1600
-                cleared == 1 -> 100
-                cleared == 2 -> 300
-                cleared == 3 -> 500
-                else -> 800
-            }
-            if (isDifficult && state.backToBack) {
-                linePoints = (linePoints * 1.5f).roundToInt()
-            }
-            val comboBonus = if (newCombo >= 2) 50 * (newCombo - 1) * state.level else 0
-            newScore += linePoints * state.level + comboBonus
-
-            baseDust += cleared * 10 + (if (cleared == 4) 25 else 0) + (if (wasTSpin) 18 else 0)
-            if (mode.earnsQuantumDust) {
-                earnedQuantumDust += when (cleared) {
-                    1 -> 2
-                    2 -> 5
-                    3 -> 9
-                    else -> 18
-                }
-                if (wasTSpin) earnedQuantumDust += 6
-                if (newCombo >= 2) earnedQuantumDust += (newCombo - 1).coerceAtMost(5)
-            }
-            badge = when {
-                wasTSpin && state.backToBack -> "B2B T-SPIN!"
-                wasTSpin -> "T-SPIN!"
-                cleared == 4 && state.backToBack -> "B2B TETRIS!"
-                cleared == 4 -> "TETRIS!"
-                newCombo >= 2 -> "COMBO x$newCombo"
-                else -> null
-            }
-            newBackToBack = isDifficult
-            audio.playSfx(SfxType.LINE_CLEAR)
+        val extraQuantum = if (state.gameMode.earnsQuantumDust && piecesLockedInRun % 4 == 0) 1 else 0
+        var totalStardustEarned = outcome.stardustEarned
+        var totalQuantumEarned = outcome.quantumDustEarned + extraQuantum
+        val newScore = state.score + addedScore + outcome.pointsAwarded
+        val newLines = state.lines + cleared
+        val newLevel = if (state.playCategory == PlayCategory.FREE_PLAY) {
+            1 + (newLines / 10)
         } else {
-            newCombo = 0
-            if (wasTSpin) {
-                newScore += 400 * state.level
-                baseDust += 8
-                if (mode.earnsQuantumDust) earnedQuantumDust += 3
-                badge = "T-SPIN!"
-            }
+            state.level
         }
+        val newTotalQdRun = state.quantumDustEarnedThisRun + totalQuantumEarned
 
-        // In Veteran mode, also reward 1 Quantum Dust for every 4 blocks placed
-        if (mode.earnsQuantumDust && piecesLockedInRun % 4 == 0) {
-            earnedQuantumDust += 1
-        }
-
-        val earnedDust = (baseDust * mode.stardustMultiplier).roundToInt()
-        val newTotalQdRun = state.quantumDustEarnedThisRun + earnedQuantumDust
-        val newLevel = 1 + (newLines / 10)
+        var nextBossState = state.bossState.copy(hazardCells = outcome.remainingHazards)
+        var nextStoryLines = state.storyLinesInChapter
+        var nextStoryTarget = state.storyLinesTarget
+        var nextStoryTitle = state.storyChapterTitle
+        var nextBoard = outcome.nextBoard
+        var bossDefeatedThisLock: BossId? = null
+        var nextEffectiveLevel = newLevel
 
         val newlyUnlocked = mutableListOf<String>()
-        val isDifficultClear = cleared > 0 && (cleared == 4 || wasTSpin)
+
+        if (state.bossState.active && (cleared > 0 || outcome.isTSpin)) {
+            val prevPhase = state.bossState.phase
+            nextBossState = BossEngine.applyDamageToBoss(nextBossState, outcome)
+            val boss = nextBossState.bossId
+            if (boss != null && nextBossState.phase != prevPhase) {
+                audio.setBossMusicContext(boss, nextBossState.phase)
+            }
+            if (boss != null && nextBossState.bossHp <= 0) {
+                bossDefeatedThisLock = boss
+                totalStardustEarned += boss.stardustReward
+                totalQuantumEarned += boss.quantumReward
+                audio.playAchievementSfx()
+            }
+        } else if (state.playCategory == PlayCategory.STORY && !state.bossState.active) {
+            nextStoryLines += cleared
+            if (nextStoryLines >= nextStoryTarget && nextStoryTarget > 0) {
+                val curChapter = storyDefForLevel(state.level)
+                val bossForChapter = curChapter.bossAfterLevel
+                if (bossForChapter != null) {
+                    bossStrikeCount = 0
+                    nextBossState = BossEngine.createInitialState(bossForChapter)
+                    audio.setBossMusicContext(bossForChapter, 1)
+                    showActionBadge("${bossForChapter.title} APPEARS!")
+                    launchBossTickLoop()
+                } else {
+                    val nextLvl = (state.level + 1).coerceAtMost(STARFALL_STORY_LEVELS.size)
+                    val nextChapter = storyDefForLevel(nextLvl)
+                    nextEffectiveLevel = nextLvl
+                    nextStoryLines = 0
+                    nextStoryTarget = nextChapter.linesToClear
+                    nextStoryTitle = nextChapter.chapterTitle
+                    updateAndPersist { save ->
+                        val ach = save.achievements.toMutableMap()
+                        val newLevel = maxOf(save.storyCurrentLevel, nextLvl)
+                        if (newLevel >= 5) unlockAchievementIfNeeded(ach, "storyChapter5", newlyUnlocked)
+                        if (newLevel >= 10) unlockAchievementIfNeeded(ach, "storyChapter10", newlyUnlocked)
+                        if (newLevel >= 15) unlockAchievementIfNeeded(ach, "storyChapter15", newlyUnlocked)
+                        save.copy(
+                            storyCurrentLevel = newLevel,
+                            storyHighestLevelCleared = maxOf(save.storyHighestLevelCleared, state.level),
+                            achievements = ach
+                        )
+                    }
+                    showActionBadge("CHAPTER $nextLvl!")
+                }
+            }
+        }
+
+        // Handle boss defeat transitions
+        if (bossDefeatedThisLock != null) {
+            val defeated = bossDefeatedThisLock
+            updateAndPersist { save ->
+                val ach = save.achievements.toMutableMap()
+                unlockAchievementIfNeeded(ach, "storyFirstBoss", newlyUnlocked)
+                val defeatedList = (save.defeatedBossIds + defeated.id).distinct()
+                if (defeated == BossId.CONVERGENCE && state.playCategory == PlayCategory.STORY) {
+                    unlockAchievementIfNeeded(ach, "convergenceDefeated", newlyUnlocked)
+                    unlockAchievementIfNeeded(ach, "storyChapter15", newlyUnlocked)
+                }
+                if (defeatedList.size >= 3) {
+                    unlockAchievementIfNeeded(ach, "bossDefeatThree", newlyUnlocked)
+                }
+                if (state.bossState.playerHp >= state.bossState.playerMaxHp) {
+                    unlockAchievementIfNeeded(ach, "flawlessBoss", newlyUnlocked)
+                }
+                save.copy(
+                    stardust = save.stardust + totalStardustEarned,
+                    quantumDust = save.quantumDust + totalQuantumEarned,
+                    defeatedBossIds = defeatedList,
+                    convergenceDefeated = save.convergenceDefeated || defeated == BossId.CONVERGENCE,
+                    bossRushUnlocked = save.bossRushUnlocked || defeated == BossId.CONVERGENCE,
+                    storyHighestLevelCleared = if (state.playCategory == PlayCategory.STORY) {
+                        maxOf(save.storyHighestLevelCleared, state.level)
+                    } else save.storyHighestLevelCleared,
+                    achievements = ach
+                )
+            }
+
+            if (state.playCategory == PlayCategory.BOSS_RUSH) {
+                val nextIndex = state.bossState.bossRushIndex + 1
+                if (nextIndex >= BossId.bossRushOrder.size) {
+                    val elapsedMs = state.bossState.bossRushElapsedMs
+                    val rank = computeBossRushRank(elapsedMs)
+                    updateAndPersist { save ->
+                        val ach = save.achievements.toMutableMap()
+                        unlockAchievementIfNeeded(ach, "bossRushChampion", newlyUnlocked)
+                        val betterTime = save.bossRushBestTimeMs == 0L || elapsedMs < save.bossRushBestTimeMs
+                        save.copy(
+                            bossRushBestTimeMs = if (betterTime) elapsedMs else save.bossRushBestTimeMs,
+                            bossRushBestRank = if (betterTime || save.bossRushBestRank.isBlank()) rank else save.bossRushBestRank,
+                            bossRushClears = save.bossRushClears + 1,
+                            achievements = ach
+                        )
+                    }
+                    notifyUnlockedAchievements(newlyUnlocked)
+                    stopRunForVictory(
+                        finalBoard = nextBoard,
+                        finalScore = newScore,
+                        finalLevel = nextEffectiveLevel,
+                        finalLines = newLines,
+                        finalCombo = outcome.nextCombo,
+                        quantumEarned = newTotalQdRun + defeated.quantumReward,
+                        convergenceVictory = false,
+                        bossRushVictory = true,
+                        bossRushFinalRank = rank
+                    )
+                    return
+                } else {
+                    val nextBoss = BossId.bossRushOrder[nextIndex]
+                    bossStrikeCount = 0
+                    nextBossState = BossEngine.createInitialState(
+                        bossId = nextBoss,
+                        playerHp = (state.bossState.playerHp + 25).coerceAtMost(100),
+                        bossRushIndex = nextIndex,
+                        bossRushTotal = BossId.bossRushOrder.size,
+                        bossRushElapsedMs = state.bossState.bossRushElapsedMs
+                    ).copy(bossDefeatedBanner = "${defeated.title} DEFEATED!")
+                    nextStoryTitle = "BOSS RUSH ${nextIndex + 1}/${BossId.bossRushOrder.size}"
+                    nextBoard = GameSessionState.emptyBoard()
+                    audio.setBossMusicContext(nextBoss, 1)
+                    showActionBadge("${nextBoss.title}!")
+                }
+            } else if (defeated == BossId.CONVERGENCE && state.playCategory == PlayCategory.STORY) {
+                notifyUnlockedAchievements(newlyUnlocked)
+                _activeCutscene.value = ActiveCutsceneState(
+                    kind = CutsceneKind.CONVERGENCE_DEFEAT,
+                    beats = DialogueEngine.convergenceDefeatBeats,
+                    stepIndex = 0
+                )
+                stopRunForVictory(
+                    finalBoard = nextBoard,
+                    finalScore = newScore,
+                    finalLevel = nextEffectiveLevel,
+                    finalLines = newLines,
+                    finalCombo = outcome.nextCombo,
+                    quantumEarned = newTotalQdRun + defeated.quantumReward,
+                    convergenceVictory = true,
+                    bossRushVictory = false,
+                    bossRushFinalRank = ""
+                )
+                return
+            } else {
+                // Regular story boss defeated -> advance chapter
+                bossTickJob?.cancel()
+                val nextLvl = (state.level + 1).coerceAtMost(STARFALL_STORY_LEVELS.size)
+                val nextChapter = storyDefForLevel(nextLvl)
+                nextEffectiveLevel = nextLvl
+                nextStoryLines = 0
+                nextStoryTarget = nextChapter.linesToClear
+                nextStoryTitle = nextChapter.chapterTitle
+                nextBossState = BossSessionState(bossDefeatedBanner = "${defeated.title} DEFEATED!")
+                audio.setBossMusicContext(null, 1)
+                updateAndPersist { save ->
+                    save.copy(storyCurrentLevel = maxOf(save.storyCurrentLevel, nextLvl))
+                }
+                showActionBadge("CHAPTER $nextLvl!")
+            }
+        }
+
+        // Standard achievements & currency persistence (if not already persisted by boss defeat branch)
+        val isDifficultClear = cleared > 0 && (cleared == 4 || outcome.isTSpin)
+        val addStardust = if (bossDefeatedThisLock == null) totalStardustEarned else 0
+        val addQuantum = if (bossDefeatedThisLock == null) totalQuantumEarned else 0
         updateAndPersist { save ->
             val totalLines = save.totalLines + cleared
-            val bestCombo = maxOf(save.bestCombo, newCombo)
-            val newQuantumDust = save.quantumDust + earnedQuantumDust
-            val newAchievements = save.achievements.toMutableMap()
-            if (cleared == 4) unlockAchievementIfNeeded(newAchievements, "tetris", newlyUnlocked)
-            if (wasTSpin) unlockAchievementIfNeeded(newAchievements, "tSpin", newlyUnlocked)
-            if (isDifficultClear && state.backToBack) {
-                unlockAchievementIfNeeded(newAchievements, "backToBack", newlyUnlocked)
-            }
-            if (totalLines >= 1) unlockAchievementIfNeeded(newAchievements, "firstLine", newlyUnlocked)
-            if (totalLines >= 100) unlockAchievementIfNeeded(newAchievements, "lines100", newlyUnlocked)
-            if (newCombo >= 5) unlockAchievementIfNeeded(newAchievements, "combo5", newlyUnlocked)
-            if (newCombo >= 10) unlockAchievementIfNeeded(newAchievements, "combo10", newlyUnlocked)
-            if (newLevel >= 10) unlockAchievementIfNeeded(newAchievements, "level10", newlyUnlocked)
-            if (newScore >= 10000) unlockAchievementIfNeeded(newAchievements, "score10k", newlyUnlocked)
-            if (newScore >= 50000) unlockAchievementIfNeeded(newAchievements, "score50k", newlyUnlocked)
-            if (mode == GameMode.VETERAN) {
-                unlockAchievementIfNeeded(newAchievements, "veteranPlayer", newlyUnlocked)
-            }
-            if (newQuantumDust >= 50) {
-                unlockAchievementIfNeeded(newAchievements, "quantumCollector", newlyUnlocked)
-            }
+            val bestCombo = maxOf(save.bestCombo, outcome.nextCombo)
+            val newQuantumDust = save.quantumDust + addQuantum
+            val ach = save.achievements.toMutableMap()
+            if (cleared == 4) unlockAchievementIfNeeded(ach, "tetris", newlyUnlocked)
+            if (outcome.isTSpin) unlockAchievementIfNeeded(ach, "tSpin", newlyUnlocked)
+            if (isDifficultClear && state.backToBack) unlockAchievementIfNeeded(ach, "backToBack", newlyUnlocked)
+            if (totalLines >= 1) unlockAchievementIfNeeded(ach, "firstLine", newlyUnlocked)
+            if (totalLines >= 100) unlockAchievementIfNeeded(ach, "lines100", newlyUnlocked)
+            if (outcome.nextCombo >= 5) unlockAchievementIfNeeded(ach, "combo5", newlyUnlocked)
+            if (outcome.nextCombo >= 10) unlockAchievementIfNeeded(ach, "combo10", newlyUnlocked)
+            if (nextEffectiveLevel >= 10) unlockAchievementIfNeeded(ach, "level10", newlyUnlocked)
+            if (newScore >= 10000) unlockAchievementIfNeeded(ach, "score10k", newlyUnlocked)
+            if (newScore >= 50000) unlockAchievementIfNeeded(ach, "score50k", newlyUnlocked)
+            if (state.gameMode == GameMode.VETERAN) unlockAchievementIfNeeded(ach, "veteranPlayer", newlyUnlocked)
+            if (newQuantumDust >= 50) unlockAchievementIfNeeded(ach, "quantumCollector", newlyUnlocked)
             save.copy(
                 totalLines = totalLines,
                 bestCombo = bestCombo,
-                stardust = save.stardust + earnedDust,
+                stardust = save.stardust + addStardust,
                 quantumDust = newQuantumDust,
-                achievements = newAchievements
+                achievements = ach
             )
         }
         notifyUnlockedAchievements(newlyUnlocked)
@@ -877,32 +1075,93 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val upcomingQueue = fillNextQueue(queue.drop(1))
         val nextSpawn = ActivePiece(nextType)
 
-        if (collides(newBoard, nextSpawn, 0, 0, nextSpawn.matrix)) {
-            triggerGameOver(newBoard, newScore, newLevel, newLines, newCombo, newTotalQdRun)
+        if (TetrisEngine.collides(nextBoard, nextSpawn, 0, 0, nextBossState.hazardCells)) {
+            triggerGameOver(nextBoard, newScore, nextEffectiveLevel, newLines, outcome.nextCombo, newTotalQdRun)
         } else {
             _gameState.value = state.copy(
-                board = newBoard,
+                board = nextBoard,
                 current = nextSpawn,
                 next = ActivePiece(upcomingQueue.first()),
                 nextQueue = upcomingQueue,
                 holdUsedThisTurn = false,
                 score = newScore,
-                level = newLevel,
+                level = nextEffectiveLevel,
                 lines = newLines,
-                combo = newCombo,
-                backToBack = newBackToBack,
+                storyLinesInChapter = nextStoryLines,
+                storyLinesTarget = nextStoryTarget,
+                storyChapterTitle = nextStoryTitle,
+                combo = outcome.nextCombo,
+                backToBack = outcome.nextBackToBack,
                 quantumDustEarnedThisRun = newTotalQdRun,
-                lastClearedRows = if (cleared > 0) fullRows else emptyList()
+                lastClearedRows = if (cleared > 0) outcome.clearedRowIndices else emptyList(),
+                bossState = nextBossState
             )
-            if (badge != null) showActionBadge(badge)
+            if (outcome.badgeText != null && bossDefeatedThisLock == null) {
+                showActionBadge(outcome.badgeText)
+            }
             if (cleared > 0) {
                 clearFlashJob?.cancel()
                 clearFlashJob = viewModelScope.launch {
-                    delay(360)
+                    delay(360L)
                     _gameState.update { it.copy(lastClearedRows = emptyList()) }
                 }
             }
         }
+    }
+
+    private fun computeBossRushRank(elapsedMs: Long): String = when {
+        elapsedMs <= 180_000L -> "S"
+        elapsedMs <= 300_000L -> "A"
+        elapsedMs <= 420_000L -> "B"
+        else -> "C"
+    }
+
+    private fun stopRunForVictory(
+        finalBoard: List<List<PieceType?>>,
+        finalScore: Int,
+        finalLevel: Int,
+        finalLines: Int,
+        finalCombo: Int,
+        quantumEarned: Int,
+        convergenceVictory: Boolean,
+        bossRushVictory: Boolean,
+        bossRushFinalRank: String
+    ) {
+        gameLoopJob?.cancel()
+        lockDelayJob?.cancel()
+        bossTickJob?.cancel()
+        isLockTimerActive = false
+        audio.setBossMusicContext(null, 1)
+        audio.pauseMusic()
+
+        val qualifies = qualifiesForHighScore(finalScore, _saveState.value.highscores)
+        updateAndPersist { save ->
+            save.copy(highScore = maxOf(save.highScore, finalScore))
+        }
+        _gameState.update {
+            it.copy(
+                board = finalBoard,
+                current = null,
+                next = null,
+                nextQueue = emptyList(),
+                holdPiece = null,
+                score = finalScore,
+                level = finalLevel,
+                lines = finalLines,
+                combo = finalCombo,
+                quantumDustEarnedThisRun = quantumEarned,
+                running = false,
+                paused = false,
+                gameOver = true,
+                convergenceVictory = convergenceVictory,
+                bossRushVictory = bossRushVictory,
+                bossRushFinalRank = bossRushFinalRank,
+                qualifiesForHighScore = qualifies,
+                scoreSubmitted = false,
+                bossState = it.bossState.copy(active = false)
+            )
+        }
+        maybeAutoSyncCloud()
     }
 
     private fun qualifiesForHighScore(score: Int, highscores: List<HighScoreEntry>): Boolean {
@@ -920,12 +1179,15 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     ) {
         gameLoopJob?.cancel()
         lockDelayJob?.cancel()
+        bossTickJob?.cancel()
         isLockTimerActive = false
+        audio.setBossMusicContext(null, 1)
         audio.playSfx(SfxType.GAME_OVER)
         audio.playGameEndMusic()
 
         val currentSave = _saveState.value
         val mode = _gameState.value.gameMode
+        val cat = _gameState.value.playCategory
         val qualifies = qualifiesForHighScore(finalScore, currentSave.highscores)
 
         updateAndPersist { save ->
@@ -939,6 +1201,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             nextQueue = emptyList(),
             holdPiece = null,
             gameMode = mode,
+            playCategory = cat,
             score = finalScore,
             level = finalLevel,
             lines = finalLines,
@@ -950,12 +1213,12 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             qualifiesForHighScore = qualifies,
             scoreSubmitted = false
         )
+        maybeAutoSyncCloud()
     }
 
     fun submitHighScore(rawName: String) {
         val g = _gameState.value
         if (!g.gameOver || !g.qualifiesForHighScore || g.scoreSubmitted) return
-
         val sanitized = rawName
             .uppercase(Locale.US)
             .replace(Regex("[^A-Z0-9 ]"), "")
@@ -969,7 +1232,6 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
                 .take(10)
             save.copy(highscores = list)
         }
-
         _gameState.update { it.copy(scoreSubmitted = true, qualifiesForHighScore = false) }
         audio.playSfx(SfxType.MENU)
     }
@@ -980,283 +1242,248 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =========================================================
-    // SHOP & SHOPKEEPER
+    // COSMIC SHOP (STARDUST)
     // =========================================================
 
-    fun tapShopkeeper() {
-        val currentClicks = _saveState.value.shopkeeperClicks + 1
-        val newlyUnlocked = mutableListOf<String>()
-
-        updateAndPersist { save ->
-            val newAchievements = save.achievements.toMutableMap()
-            if (currentClicks >= 25) {
-                unlockAchievementIfNeeded(newAchievements, "shopPester", newlyUnlocked)
+    private fun handleCosmicPurchaseResult(res: SaveMutationResult, displayName: String) {
+        when (res.outcome) {
+            PurchaseOutcome.EQUIPPED_ALREADY_OWNED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.MENU)
+                val (entry, hist) = DialogueEngine.selectNonRepeating(
+                    DialogueEngine.cosmicEquips,
+                    _saveState.value.cosmicDialogueHistory
+                )
+                updateAndPersist(markModified = false) { it.copy(cosmicDialogueHistory = hist) }
+                sayEntry(entry.copy(text = "* Equipped $displayName.\n\n\"${entry.text}\""), isEvil = false, isCombined = false)
             }
-            save.copy(shopkeeperClicks = currentClicks, achievements = newAchievements)
+            PurchaseOutcome.PURCHASED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.LINE_CLEAR)
+                val (entry, hist) = DialogueEngine.selectNonRepeating(
+                    DialogueEngine.cosmicPurchases,
+                    _saveState.value.cosmicDialogueHistory
+                )
+                updateAndPersist(markModified = false) { it.copy(cosmicDialogueHistory = hist) }
+                sayEntry(entry.copy(text = "* Claimed $displayName.\n\n\"${entry.text}\""), isEvil = false, isCombined = false)
+            }
+            PurchaseOutcome.INSUFFICIENT_FUNDS -> {
+                audio.playSfx(SfxType.MENU)
+                val (entry, hist) = DialogueEngine.selectNonRepeating(
+                    DialogueEngine.cosmicShort,
+                    _saveState.value.cosmicDialogueHistory
+                )
+                updateAndPersist(markModified = false) { it.copy(cosmicDialogueHistory = hist) }
+                sayEntry(entry, isEvil = false, isCombined = false)
+            }
+            PurchaseOutcome.INVALID -> Unit
         }
-        notifyUnlockedAchievements(newlyUnlocked)
-
-        val pool = if (currentClicks >= 25) peevedDialogue else normalDialogue
-        val reaction = if (currentClicks >= 25) ShopkeeperReaction.PEEVED else ShopkeeperReaction.GREET
-        say(pool.random(), reaction)
-    }
-
-    private fun applyCosmicShopAchievements(
-        save: SaveData,
-        ownedThemes: List<String> = save.ownedThemes,
-        ownedBlockSkins: List<String> = save.ownedBlockSkins,
-        newlyUnlocked: MutableList<String>
-    ): Map<String, Boolean> {
-        val map = save.achievements.toMutableMap()
-        unlockAchievementIfNeeded(map, "firstPurchase", newlyUnlocked)
-        if (ownedBlockSkins.size + ownedThemes.size >= 5) {
-            unlockAchievementIfNeeded(map, "collector5", newlyUnlocked)
-        }
-        return map
     }
 
     fun buyOrEquipTheme(option: StarfallThemeOption) {
-        val save = _saveState.value
-        if (option.id in save.ownedThemes) {
-            updateAndPersist { it.copy(theme = option.id) }
-            audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the theme.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-
-        if (save.stardust < option.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            val themes = (it.ownedThemes + option.id).distinct()
-            it.copy(
-                stardust = it.stardust - option.cost,
-                ownedThemes = themes,
-                theme = option.id,
-                achievements = applyCosmicShopAchievements(it, ownedThemes = themes, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over the ${option.id} theme.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedThemes,
+            withEquipped = { it.copy(theme = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedThemes = owned, theme = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
     }
 
     fun buyOrEquipBlockSkin(option: BlockSkinOption) {
-        val save = _saveState.value
-        if (option.id in save.ownedBlockSkins) {
-            updateAndPersist { it.copy(blockSkin = option.id) }
-            audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the ${option.displayName} blocks.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-        if (save.stardust < option.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            val skins = (it.ownedBlockSkins + option.id).distinct()
-            it.copy(
-                stardust = it.stardust - option.cost,
-                ownedBlockSkins = skins,
-                blockSkin = option.id,
-                achievements = applyCosmicShopAchievements(it, ownedBlockSkins = skins, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over the ${option.displayName} skin.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedBlockSkins,
+            withEquipped = { it.copy(blockSkin = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockSkins = owned, blockSkin = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipBlockTexture(option: BlockTextureOption) {
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedBlockTextures,
+            withEquipped = { it.copy(blockTexture = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockTextures = owned, blockTexture = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipParticleStyle(option: ParticleStyleOption) {
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedParticleStyles,
+            withEquipped = { it.copy(particleStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedParticleStyles = owned, particleStyle = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipBorderStyle(option: UiBorderOption) {
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedBorderStyles,
+            withEquipped = { it.copy(borderStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBorderStyles = owned, borderStyle = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipButtonStyle(option: UiButtonOption) {
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedButtonStyles,
+            withEquipped = { it.copy(buttonStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedButtonStyles = owned, buttonStyle = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
     }
 
     fun buyOrEquipMusicTrack(track: GameplayMusicTrack) {
         if (track == GameplayMusicTrack.Auto) return
-        val save = _saveState.value
-        if (track.id in save.ownedMusicTracks) {
-            updateAndPersist { it.copy(musicTrack = track.id) }
-            audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the ${track.label} record.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-        if (save.stardust < track.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                stardust = it.stardust - track.cost,
-                ownedMusicTracks = (it.ownedMusicTracks + track.id).distinct(),
-                musicTrack = track.id,
-                achievements = applyCosmicShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over ${track.label}.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = track.id,
+            cost = track.cost,
+            ownedList = _saveState.value.ownedMusicTracks,
+            withEquipped = { it.copy(musicTrack = track.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedMusicTracks = owned, musicTrack = track.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, track.label)
     }
 
     fun buyOrEquipBlockSfxPack(option: BlockSfxPackOption) {
-        val save = _saveState.value
-        if (option.id in save.ownedBlockSfxPacks) {
-            updateAndPersist { it.copy(blockSfxPack = option.id) }
-            audio.previewBlockSfxPack(option.id)
-            say("* The shopkeeper gestures toward the ${option.displayName} sound kit.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-        if (save.stardust < option.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                stardust = it.stardust - option.cost,
-                ownedBlockSfxPacks = (it.ownedBlockSfxPacks + option.id).distinct(),
-                blockSfxPack = option.id,
-                achievements = applyCosmicShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.previewBlockSfxPack(option.id)
-        say("* The shopkeeper hands over the ${option.displayName} sound kit.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedBlockSfxPacks,
+            withEquipped = { it.copy(blockSfxPack = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockSfxPacks = owned, blockSfxPack = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
+        if (res.outcome != PurchaseOutcome.INSUFFICIENT_FUNDS) audio.previewBlockSfxPack(option.id)
     }
 
     fun buyOrEquipClearFx(option: ClearFxOption) {
-        val save = _saveState.value
-        if (option.id in save.ownedClearFx) {
-            updateAndPersist { it.copy(clearFx = option.id) }
-            audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the ${option.displayName} effect.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-        if (save.stardust < option.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                stardust = it.stardust - option.cost,
-                ownedClearFx = (it.ownedClearFx + option.id).distinct(),
-                clearFx = option.id,
-                achievements = applyCosmicShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over the ${option.displayName} effect.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedClearFx,
+            withEquipped = { it.copy(clearFx = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedClearFx = owned, clearFx = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
     }
 
     fun buyOrEquipGhostStyle(option: GhostStyleOption) {
-        val save = _saveState.value
-        if (option.id in save.ownedGhostStyles) {
-            updateAndPersist { it.copy(ghostStyle = option.id) }
-            audio.playSfx(SfxType.MENU)
-            say("* The shopkeeper gestures toward the ${option.displayName} guide.\n\n\"Already yours.\"", ShopkeeperReaction.EQUIP)
-            return
-        }
-        if (save.stardust < option.cost) {
-            audio.playSfx(SfxType.MENU)
-            say(poorDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                stardust = it.stardust - option.cost,
-                ownedGhostStyles = (it.ownedGhostStyles + option.id).distinct(),
-                ghostStyle = option.id,
-                achievements = applyCosmicShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.LINE_CLEAR)
-        say("* The shopkeeper hands over the ${option.displayName} guide.\n\n\"Pleasure doing business.\"", ShopkeeperReaction.PURCHASE)
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            cost = option.cost,
+            ownedList = _saveState.value.ownedGhostStyles,
+            withEquipped = { it.copy(ghostStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedGhostStyles = owned, ghostStyle = option.id, achievements = ach) }
+        )
+        handleCosmicPurchaseResult(res, option.displayName)
     }
 
-    fun previewShopMusic(trackId: String) {
-        audio.previewShopMusic(trackId)
+    fun buyOrEquipCharacterItem(item: CharacterItemDef) {
+        val res = LoadoutAndShopReducer.purchaseCosmicOrEquip(
+            save = _saveState.value,
+            id = item.id,
+            cost = item.cost,
+            ownedList = _saveState.value.ownedCharacterItems,
+            withEquipped = { it.copy(playerModel = equipCharSlot(it.playerModel, item)) },
+            withPurchased = { s, owned, ach ->
+                s.copy(
+                    ownedCharacterItems = owned,
+                    playerModel = equipCharSlot(s.playerModel, item),
+                    achievements = ach
+                )
+            }
+        )
+        handleCosmicPurchaseResult(res, item.displayName)
     }
 
-    fun stopMusicPreview() {
-        audio.stopMusicPreview()
+    private fun equipCharSlot(cfg: PlayerModelConfig, item: CharacterItemDef): PlayerModelConfig = when (item.slot) {
+        CharacterItemSlot.HEAD -> cfg.copy(headId = item.id)
+        CharacterItemSlot.FACE -> cfg.copy(faceId = item.id)
+        CharacterItemSlot.HAIR -> cfg.copy(hairId = item.id)
+        CharacterItemSlot.OUTFIT -> cfg.copy(outfitId = item.id)
+        CharacterItemSlot.ACCESSORY -> cfg.copy(accessoryId = item.id)
+        CharacterItemSlot.MATERIAL -> cfg.copy(materialId = item.id)
     }
 
-    fun previewBlockSfxPack(packId: String) {
-        audio.previewBlockSfxPack(packId)
-    }
+    fun previewShopMusic(trackId: String) = audio.previewShopMusic(trackId)
+    fun stopMusicPreview() = audio.stopMusicPreview()
+    fun previewBlockSfxPack(packId: String) = audio.previewBlockSfxPack(packId)
 
     // =========================================================
-    // INVENTORY (EQUIP OWNED COSMIC & DARK VAULT ITEMS)
+    // DARK VAULT (QUANTUM DUST)
     // =========================================================
 
-    fun equipOwnedTheme(option: StarfallThemeOption) {
-        val save = _saveState.value
-        if (option.id !in save.ownedThemes) return
-        updateAndPersist { it.copy(theme = option.id) }
-        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
-    }
-
-    fun equipOwnedBlockSkin(option: BlockSkinOption) {
-        val save = _saveState.value
-        if (option.id !in save.ownedBlockSkins) return
-        updateAndPersist { it.copy(blockSkin = option.id) }
-        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
-    }
-
-    fun equipOwnedMusicTrack(track: GameplayMusicTrack) {
-        val save = _saveState.value
-        if (track != GameplayMusicTrack.Auto && track.id !in save.ownedMusicTracks) return
-        updateAndPersist { it.copy(musicTrack = track.id) }
-        audio.playSfx(SfxType.MENU)
-    }
-
-    fun equipOwnedBlockSfxPack(option: BlockSfxPackOption) {
-        val save = _saveState.value
-        if (option.id !in save.ownedBlockSfxPacks) return
-        updateAndPersist { it.copy(blockSfxPack = option.id) }
-        audio.previewBlockSfxPack(option.id)
-    }
-
-    fun equipOwnedClearFx(option: ClearFxOption) {
-        val save = _saveState.value
-        if (option.id !in save.ownedClearFx) return
-        updateAndPersist { it.copy(clearFx = option.id) }
-        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
-    }
-
-    fun equipOwnedGhostStyle(option: GhostStyleOption) {
-        val save = _saveState.value
-        if (option.id !in save.ownedGhostStyles) return
-        updateAndPersist { it.copy(ghostStyle = option.id) }
-        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
-    }
-
-    // =========================================================
-    // EVIL SHOPKEEPER (QUANTUM DUST ONLY)
-    // =========================================================
-
-    private fun applyEvilShopAchievements(
-        save: SaveData,
-        ownedThemes: List<String> = save.ownedThemes,
-        ownedBlockSkins: List<String> = save.ownedBlockSkins,
-        newlyUnlocked: MutableList<String>
-    ): Map<String, Boolean> {
-        val map = save.achievements.toMutableMap()
-        unlockAchievementIfNeeded(map, "firstPurchase", newlyUnlocked)
-        unlockAchievementIfNeeded(map, "evilCustomer", newlyUnlocked)
-        if (ownedBlockSkins.size + ownedThemes.size >= 5) {
-            unlockAchievementIfNeeded(map, "collector5", newlyUnlocked)
+    private fun handleEvilPurchaseResult(res: SaveMutationResult, displayName: String, isCreationRelic: Boolean = false) {
+        when (res.outcome) {
+            PurchaseOutcome.EQUIPPED_ALREADY_OWNED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.EVIL_TAP)
+                val (entry, hist) = DialogueEngine.selectNonRepeating(
+                    DialogueEngine.evilEquips,
+                    _saveState.value.evilDialogueHistory
+                )
+                updateAndPersist(markModified = false) { it.copy(evilDialogueHistory = hist) }
+                sayEntry(entry.copy(text = "* Equipped $displayName.\n\n\"${entry.text}\""), isEvil = true, isCombined = false)
+            }
+            PurchaseOutcome.PURCHASED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.EVIL_BUY)
+                if (isCreationRelic) {
+                    sayEntry(
+                        DialogueEntry(
+                            "ev_creation",
+                            "* The ancient prism hums with boundless potential.\n\n\"The Block of Creation is yours. Open Inventory to shape any owned item.\"",
+                            ShopkeeperReaction.PURCHASE,
+                            ShopkeeperAction.HANDS_OVER_THEME,
+                            SfxType.EVIL_RIDDLE_BUY
+                        ),
+                        isEvil = true,
+                        isCombined = false
+                    )
+                } else {
+                    val (entry, hist) = DialogueEngine.selectNonRepeating(
+                        DialogueEngine.evilPurchases,
+                        _saveState.value.evilDialogueHistory
+                    )
+                    updateAndPersist(markModified = false) { it.copy(evilDialogueHistory = hist) }
+                    sayEntry(entry.copy(text = "* Sealed $displayName.\n\n\"${entry.text}\""), isEvil = true, isCombined = false)
+                }
+            }
+            PurchaseOutcome.INSUFFICIENT_FUNDS -> {
+                audio.playSfx(SfxType.EVIL_TAP)
+                val (entry, hist) = DialogueEngine.selectNonRepeating(
+                    DialogueEngine.evilShort,
+                    _saveState.value.evilDialogueHistory
+                )
+                updateAndPersist(markModified = false) { it.copy(evilDialogueHistory = hist) }
+                sayEntry(entry, isEvil = true, isCombined = false)
+            }
+            PurchaseOutcome.INVALID -> Unit
         }
-        return map
     }
 
     fun unlockEvilShop() {
@@ -1264,9 +1491,16 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         if (save.evilShopUnlocked) return
         if (save.stardust < EVIL_SHOP_REVEAL_COST) {
             audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* Glowing eyes narrow in the pitch-black void.\n\n\"The scale tips light and keeps the curtain drawn; return when all six thousand sixes dawn.\"",
-                ShopkeeperReaction.SHORT
+            sayEntry(
+                DialogueEntry(
+                    "ev_locked_short",
+                    "* Glowing eyes narrow in the pitch-black void.\n\n\"Return with $EVIL_SHOP_REVEAL_COST Stardust to shatter the veil.\"",
+                    ShopkeeperReaction.SHORT,
+                    ShopkeeperAction.WATCHES,
+                    SfxType.EVIL_RIDDLE_LOCKED_SHORT
+                ),
+                isEvil = true,
+                isCombined = false
             )
             return
         }
@@ -1283,10 +1517,503 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         notifyUnlockedAchievements(newlyUnlocked)
         audio.playSfx(SfxType.VAULT_REVEAL)
         _statusMessage.tryEmit("The Dark Vault has been revealed!")
-        sayEvil(
-            "* The obsidian veil shatters around his cracked glasses.\n\n\"Four sixes fell and cracked the midnight glass; what hides beneath the shattered veil at last?\"",
-            ShopkeeperReaction.PURCHASE
+        sayEntry(
+            DialogueEntry(
+                "ev_reveal",
+                "* The obsidian veil shatters around his cracked glasses.\n\n\"Welcome to the Dark Vault, pilot.\"",
+                ShopkeeperReaction.PURCHASE,
+                ShopkeeperAction.LOOKS_UP,
+                SfxType.EVIL_RIDDLE_REVEAL
+            ),
+            isEvil = true,
+            isCombined = false
         )
+    }
+
+    fun buyOrEquipEvilTheme(option: StarfallThemeOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedThemes,
+            withEquipped = { it.copy(theme = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedThemes = owned, theme = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilBlockSkin(option: BlockSkinOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedBlockSkins,
+            withEquipped = { it.copy(blockSkin = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockSkins = owned, blockSkin = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName, isCreationRelic = option == BlockSkinOption.BlockOfCreation)
+    }
+
+    fun buyOrEquipEvilBlockTexture(option: BlockTextureOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedBlockTextures,
+            withEquipped = { it.copy(blockTexture = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockTextures = owned, blockTexture = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilParticleStyle(option: ParticleStyleOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedParticleStyles,
+            withEquipped = { it.copy(particleStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedParticleStyles = owned, particleStyle = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilBorderStyle(option: UiBorderOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedBorderStyles,
+            withEquipped = { it.copy(borderStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBorderStyles = owned, borderStyle = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilButtonStyle(option: UiButtonOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedButtonStyles,
+            withEquipped = { it.copy(buttonStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedButtonStyles = owned, buttonStyle = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilMusicTrack(track: GameplayMusicTrack) {
+        if (!track.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = track.id,
+            quantumCost = track.quantumCost,
+            ownedList = _saveState.value.ownedMusicTracks,
+            withEquipped = { it.copy(musicTrack = track.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedMusicTracks = owned, musicTrack = track.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, track.label)
+    }
+
+    fun buyOrEquipEvilBlockSfxPack(option: BlockSfxPackOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedBlockSfxPacks,
+            withEquipped = { it.copy(blockSfxPack = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockSfxPacks = owned, blockSfxPack = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+        if (res.outcome != PurchaseOutcome.INSUFFICIENT_FUNDS) audio.previewBlockSfxPack(option.id)
+    }
+
+    fun buyOrEquipEvilClearFx(option: ClearFxOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedClearFx,
+            withEquipped = { it.copy(clearFx = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedClearFx = owned, clearFx = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilGhostStyle(option: GhostStyleOption) {
+        if (!option.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = option.id,
+            quantumCost = option.quantumCost,
+            ownedList = _saveState.value.ownedGhostStyles,
+            withEquipped = { it.copy(ghostStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedGhostStyles = owned, ghostStyle = option.id, achievements = ach) }
+        )
+        handleEvilPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipEvilCharacterItem(item: CharacterItemDef) {
+        if (!item.isEvilShop) return
+        val res = LoadoutAndShopReducer.purchaseEvilOrEquip(
+            save = _saveState.value,
+            id = item.id,
+            quantumCost = item.quantumCost,
+            ownedList = _saveState.value.ownedCharacterItems,
+            withEquipped = { it.copy(playerModel = equipCharSlot(it.playerModel, item)) },
+            withPurchased = { s, owned, ach ->
+                s.copy(
+                    ownedCharacterItems = owned,
+                    playerModel = equipCharSlot(s.playerModel, item),
+                    achievements = ach
+                )
+            }
+        )
+        handleEvilPurchaseResult(res, item.displayName)
+    }
+
+    // =========================================================
+    // TWIN STAR EMPORIUM (COMBINED SHOP AFTER RECONCILIATION)
+    // =========================================================
+
+    private fun handleCombinedPurchaseResult(res: SaveMutationResult, displayName: String) {
+        when (res.outcome) {
+            PurchaseOutcome.EQUIPPED_ALREADY_OWNED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.MENU)
+                sayEntry(
+                    DialogueEntry("cb_eq", "Both Twins: \"$displayName is active!\"", ShopkeeperReaction.EQUIP, ShopkeeperAction.SMILES),
+                    isEvil = false,
+                    isCombined = true
+                )
+            }
+            PurchaseOutcome.PURCHASED -> {
+                applyMutationResult(res)
+                audio.playSfx(SfxType.LINE_CLEAR)
+                sayEntry(
+                    DialogueEntry("cb_buy", "Both Twins: \"Forged together—$displayName is yours!\"", ShopkeeperReaction.PURCHASE, ShopkeeperAction.HANDS_OVER_THEME, SfxType.VOICE_PLEASURE),
+                    isEvil = false,
+                    isCombined = true
+                )
+            }
+            PurchaseOutcome.INSUFFICIENT_FUNDS -> {
+                audio.playSfx(SfxType.EVIL_TAP)
+                sayEntry(
+                    DialogueEntry("cb_short", "Vault: \"Dual wares ask for both Stardust and Quantum Dust.\"", ShopkeeperReaction.SHORT, ShopkeeperAction.CHECKS_PRICE),
+                    isEvil = false,
+                    isCombined = true
+                )
+            }
+            PurchaseOutcome.INVALID -> Unit
+        }
+    }
+
+    fun buyOrEquipCombinedTheme(option: StarfallThemeOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedThemes,
+            withEquipped = { it.copy(theme = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedThemes = owned, theme = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedSkin(option: BlockSkinOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedBlockSkins,
+            withEquipped = { it.copy(blockSkin = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockSkins = owned, blockSkin = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedTexture(option: BlockTextureOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedBlockTextures,
+            withEquipped = { it.copy(blockTexture = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBlockTextures = owned, blockTexture = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedParticle(option: ParticleStyleOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedParticleStyles,
+            withEquipped = { it.copy(particleStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedParticleStyles = owned, particleStyle = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedBorder(option: UiBorderOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedBorderStyles,
+            withEquipped = { it.copy(borderStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedBorderStyles = owned, borderStyle = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedButton(option: UiButtonOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedButtonStyles,
+            withEquipped = { it.copy(buttonStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedButtonStyles = owned, buttonStyle = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedClearFx(option: ClearFxOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedClearFx,
+            withEquipped = { it.copy(clearFx = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedClearFx = owned, clearFx = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedGhost(option: GhostStyleOption) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, option.id, option.cost, option.quantumCost, _saveState.value.ownedGhostStyles,
+            withEquipped = { it.copy(ghostStyle = option.id) },
+            withPurchased = { s, owned, ach -> s.copy(ownedGhostStyles = owned, ghostStyle = option.id, achievements = ach) }
+        )
+        handleCombinedPurchaseResult(res, option.displayName)
+    }
+
+    fun buyOrEquipCombinedCharacter(item: CharacterItemDef) {
+        val res = LoadoutAndShopReducer.purchaseCombinedOrEquip(
+            _saveState.value, item.id, item.cost, item.quantumCost, _saveState.value.ownedCharacterItems,
+            withEquipped = { it.copy(playerModel = equipCharSlot(it.playerModel, item)) },
+            withPurchased = { s, owned, ach ->
+                s.copy(ownedCharacterItems = owned, playerModel = equipCharSlot(s.playerModel, item), achievements = ach)
+            }
+        )
+        handleCombinedPurchaseResult(res, item.displayName)
+    }
+
+    fun onOpenCombinedShop() {
+        combinedShopOpen = true
+        audio.setMusicMode(MusicMode.COMBINED_SHOP)
+        val save = _saveState.value
+        if (save.brothersReconciled && !save.combinedShopIntroSeen) {
+            updateAndPersist { it.copy(combinedShopIntroSeen = true) }
+            _activeCutscene.value = ActiveCutsceneState(
+                kind = CutsceneKind.COMBINED_INTRO,
+                beats = DialogueEngine.combinedShopIntroBeats,
+                stepIndex = 0
+            )
+        }
+        val (entry, hist) = DialogueEngine.selectNonRepeating(
+            DialogueEngine.combinedGreetings,
+            save.combinedDialogueHistory
+        )
+        updateAndPersist(markModified = false) { it.copy(combinedDialogueHistory = hist) }
+        sayEntry(entry, isEvil = false, isCombined = true)
+    }
+
+    fun onCloseCombinedShop() {
+        combinedShopOpen = false
+        combinedDialogueJob?.cancel()
+        audio.stopShopkeeperVoice()
+        _combinedDialogueState.value = DialogueState(visible = false)
+        onScreenChanged(lastRoute)
+    }
+
+    // =========================================================
+    // INVENTORY, COLLECTIONS, CREATION STUDIO & PLAYER MODEL
+    // =========================================================
+
+    fun equipOwnedTheme(option: StarfallThemeOption) {
+        if (option.id !in _saveState.value.ownedThemes) return
+        updateAndPersist { it.copy(theme = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedBlockSkin(option: BlockSkinOption) {
+        if (option.id !in _saveState.value.ownedBlockSkins) return
+        updateAndPersist { it.copy(blockSkin = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedBlockTexture(option: BlockTextureOption) {
+        if (option.id !in _saveState.value.ownedBlockTextures) return
+        updateAndPersist { it.copy(blockTexture = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedParticleStyle(option: ParticleStyleOption) {
+        if (option.id !in _saveState.value.ownedParticleStyles) return
+        updateAndPersist { it.copy(particleStyle = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedBorderStyle(option: UiBorderOption) {
+        if (option.id !in _saveState.value.ownedBorderStyles) return
+        updateAndPersist { it.copy(borderStyle = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedButtonStyle(option: UiButtonOption) {
+        if (option.id !in _saveState.value.ownedButtonStyles) return
+        updateAndPersist { it.copy(buttonStyle = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedMusicTrack(track: GameplayMusicTrack) {
+        if (track != GameplayMusicTrack.Auto && track.id !in _saveState.value.ownedMusicTracks) return
+        updateAndPersist { it.copy(musicTrack = track.id, activeCollectionId = null) }
+        audio.playSfx(SfxType.MENU)
+    }
+
+    fun equipOwnedBlockSfxPack(option: BlockSfxPackOption) {
+        if (option.id !in _saveState.value.ownedBlockSfxPacks) return
+        updateAndPersist { it.copy(blockSfxPack = option.id, activeCollectionId = null) }
+        audio.previewBlockSfxPack(option.id)
+    }
+
+    fun equipOwnedClearFx(option: ClearFxOption) {
+        if (option.id !in _saveState.value.ownedClearFx) return
+        updateAndPersist { it.copy(clearFx = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedGhostStyle(option: GhostStyleOption) {
+        if (option.id !in _saveState.value.ownedGhostStyles) return
+        updateAndPersist { it.copy(ghostStyle = option.id, activeCollectionId = null) }
+        audio.playSfx(if (option.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipOwnedCharacterItem(item: CharacterItemDef) {
+        if (item.id !in _saveState.value.ownedCharacterItems) return
+        updateAndPersist { it.copy(playerModel = equipCharSlot(it.playerModel, item), activeCollectionId = null) }
+        audio.playSfx(if (item.isEvilShop) SfxType.EVIL_TAP else SfxType.MENU)
+    }
+
+    fun equipCollection(col: StarfallCollectionDef) {
+        val res = LoadoutAndShopReducer.equipCollection(_saveState.value, col)
+        if (res.outcome != PurchaseOutcome.INVALID) {
+            applyMutationResult(res)
+            audio.playSfx(SfxType.LINE_CLEAR)
+            _statusMessage.tryEmit("Equipped ${col.title} collection!")
+        }
+    }
+
+    fun unequipCollection() {
+        updateAndPersist { LoadoutAndShopReducer.unequipCollection(it) }
+        audio.playSfx(SfxType.MENU)
+        _statusMessage.tryEmit("Restored previous loadout.")
+    }
+
+    fun applyCreationOverride(
+        slot: BlockCreationSlot,
+        itemId: String,
+        hexColor: String?,
+        useCustomImage: Boolean,
+        imageScale: Float
+    ) {
+        val res = LoadoutAndShopReducer.applyCreationOverride(
+            _saveState.value, slot, itemId, hexColor, useCustomImage, imageScale
+        )
+        if (res.outcome == PurchaseOutcome.INVALID) {
+            _statusMessage.tryEmit("Only owned items can be customized.")
+            return
+        }
+        applyMutationResult(res)
+        _statusMessage.tryEmit("Creation saved for ${slot.displayName}!")
+    }
+
+    fun importCreationImage(slot: BlockCreationSlot, itemId: String, uri: Uri) {
+        if (!_saveState.value.isItemOwnedForCreation(slot, itemId)) {
+            _statusMessage.tryEmit("Purchase this item first before applying a custom image.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val bmp = CustomImageStore.saveImageFromUri(getApplication(), slot, itemId, uri)
+                if (bmp != null) {
+                    val key = BlockCreationOverride.buildKey(slot, itemId)
+                    _creationImages.update { it + (key to bmp) }
+                    if (slot == BlockCreationSlot.BLOCK_SKIN && itemId == BlockSkinOption.BlockOfCreation.id) {
+                        _customBlockBitmap.value = bmp
+                    }
+                    val existing = _saveState.value.creationOverrides[key]
+                    applyCreationOverride(
+                        slot = slot,
+                        itemId = itemId,
+                        hexColor = existing?.customColorHex,
+                        useCustomImage = true,
+                        imageScale = existing?.imageScale ?: 1f
+                    )
+                    _statusMessage.tryEmit("Custom image applied!")
+                } else {
+                    _statusMessage.tryEmit("Could not decode image.")
+                }
+            }.onFailure {
+                _statusMessage.tryEmit("Could not import image.")
+            }
+        }
+    }
+
+    fun setCustomBlockImage(uri: Uri) {
+        importCreationImage(BlockCreationSlot.BLOCK_SKIN, BlockSkinOption.BlockOfCreation.id, uri)
+    }
+
+    fun restoreCreationDefault(slot: BlockCreationSlot, itemId: String) {
+        updateAndPersist { LoadoutAndShopReducer.restoreCreationDefault(it, slot, itemId) }
+        _statusMessage.tryEmit("Restored default appearance.")
+    }
+
+    fun updatePlayerModelColors(
+        primaryHex: String? = null,
+        accentHex: String? = null
+    ) {
+        updateAndPersist { save ->
+            val cur = save.playerModel
+            save.copy(
+                playerModel = cur.copy(
+                    primaryColorHex = primaryHex?.let { HexColorUtils.normalizeHex(it, cur.primaryColorHex) } ?: cur.primaryColorHex,
+                    accentColorHex = accentHex?.let { HexColorUtils.normalizeHex(it, cur.accentColorHex) } ?: cur.accentColorHex
+                )
+            )
+        }
+    }
+
+    fun resetPlayerModelSlot(slot: CharacterItemSlot) {
+        updateAndPersist { LoadoutAndShopReducer.resetPlayerModelSlot(it, slot) }
+        audio.playSfx(SfxType.MENU)
+    }
+
+    fun resetPlayerModelAll() {
+        updateAndPersist { it.copy(playerModel = PlayerModelConfig()) }
+        audio.playSfx(SfxType.MENU)
+        _statusMessage.tryEmit("Character appearance reset.")
+    }
+
+    // =========================================================
+    // DIALOGUE CHAINS & CUTSCENES
+    // =========================================================
+
+    fun tapShopkeeper() {
+        val currentClicks = _saveState.value.shopkeeperClicks + 1
+        val newlyUnlocked = mutableListOf<String>()
+        updateAndPersist { save ->
+            val ach = save.achievements.toMutableMap()
+            if (currentClicks >= 25) unlockAchievementIfNeeded(ach, "shopPester", newlyUnlocked)
+            save.copy(shopkeeperClicks = currentClicks, achievements = ach)
+        }
+        notifyUnlockedAchievements(newlyUnlocked)
+        val pool = if (currentClicks >= 25) DialogueEngine.cosmicPeeved else DialogueEngine.cosmicGreetings
+        val (entry, hist) = DialogueEngine.selectNonRepeating(pool, _saveState.value.cosmicDialogueHistory)
+        updateAndPersist(markModified = false) { it.copy(cosmicDialogueHistory = hist) }
+        sayEntry(entry, isEvil = false, isCombined = false)
     }
 
     fun tapEvilShopkeeper() {
@@ -1295,499 +2022,292 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         updateAndPersist { it.copy(evilShopClicks = clicks) }
         audio.playSfx(SfxType.EVIL_TAP)
         if (!save.evilShopUnlocked) {
-            sayEvil(evilLockedRiddles.random(), ShopkeeperReaction.GREET)
+            sayEntry(
+                DialogueEntry(
+                    "ev_locked_$clicks",
+                    "* Two glowing coals stare out from endless night.\n\n\"Gather $EVIL_SHOP_REVEAL_COST Stardust to shatter my seal.\"",
+                    ShopkeeperReaction.GREET,
+                    ShopkeeperAction.WATCHES,
+                    SfxType.EVIL_RIDDLE_LOCKED_1
+                ),
+                isEvil = true,
+                isCombined = false
+            )
             return
         }
-        val pool = if (clicks >= 10 && clicks % 3 == 0) evilAnnoyedDialogue else evilGreetDialogue
-        sayEvil(pool.random(), if (clicks >= 10 && clicks % 3 == 0) ShopkeeperReaction.PEEVED else ShopkeeperReaction.GREET)
+        val pool = if (clicks >= 10 && clicks % 3 == 0) DialogueEngine.evilPeeved else DialogueEngine.evilGreetings
+        val (entry, hist) = DialogueEngine.selectNonRepeating(pool, save.evilDialogueHistory)
+        updateAndPersist(markModified = false) { it.copy(evilDialogueHistory = hist) }
+        sayEntry(entry, isEvil = true, isCombined = false)
     }
 
-    fun buyOrEquipEvilTheme(option: StarfallThemeOption) {
-        if (!option.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (option.id in save.ownedThemes) {
-            updateAndPersist { it.copy(theme = option.id) }
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* The dark twin gestures at the crimson rift.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
-        }
-        if (save.quantumDust < option.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            val themes = (it.ownedThemes + option.id).distinct()
-            it.copy(
-                quantumDust = it.quantumDust - option.quantumCost,
-                ownedThemes = themes,
-                theme = option.id,
-                achievements = applyEvilShopAchievements(it, ownedThemes = themes, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.EVIL_BUY)
-        sayEvil(
-            "* Shadows swirl around the ${option.displayName} skies.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
+    fun tapCombinedShopkeepers() {
+        val (entry, hist) = DialogueEngine.selectNonRepeating(
+            DialogueEngine.combinedGreetings,
+            _saveState.value.combinedDialogueHistory
+        )
+        updateAndPersist(markModified = false) { it.copy(combinedDialogueHistory = hist) }
+        sayEntry(entry, isEvil = false, isCombined = true)
+    }
+
+    fun startCosmicSecretDialogue() {
+        if (!SecretLoreGates.canAccessCosmicSecretLore(_saveState.value)) return
+        activeCosmicChain = DialogueEngine.cosmicSecretChain
+        playChainStep(DialogueEngine.cosmicSecretChain, 0, isEvil = false, isCombined = false)
+    }
+
+    fun startVaultSecretDialogue() {
+        if (!SecretLoreGates.canAccessVaultSecretLore(_saveState.value)) return
+        activeEvilChain = DialogueEngine.vaultSecretChain
+        playChainStep(DialogueEngine.vaultSecretChain, 0, isEvil = true, isCombined = false)
+    }
+
+    fun startCombinedSecretDialogue() {
+        if (!SecretLoreGates.canAccessTwinSecretLore(_saveState.value)) return
+        activeCombinedChain = DialogueEngine.twinSecretChain
+        playChainStep(DialogueEngine.twinSecretChain, 0, isEvil = false, isCombined = true)
+    }
+
+    private fun playChainStep(chain: DialogueChain, step: Int, isEvil: Boolean, isCombined: Boolean) {
+        val entry = chain.lines.getOrNull(step) ?: return
+        sayEntry(
+            entry = entry,
+            isEvil = isEvil,
+            isCombined = isCombined,
+            chainId = chain.chainId,
+            chainStepIndex = step,
+            chainTotalSteps = chain.lines.size,
+            speakerLabel = chain.speakerLabel
         )
     }
 
-    fun buyOrEquipEvilBlockSkin(option: BlockSkinOption) {
-        if (!option.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (option.id in save.ownedBlockSkins) {
-            updateAndPersist { it.copy(blockSkin = option.id) }
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* His grin widens over the forged cubes.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
+    private fun sayEntry(
+        entry: DialogueEntry,
+        isEvil: Boolean,
+        isCombined: Boolean,
+        chainId: String? = null,
+        chainStepIndex: Int = 0,
+        chainTotalSteps: Int = 0,
+        speakerLabel: String? = null
+    ) {
+        val targetState = when {
+            isCombined -> _combinedDialogueState
+            isEvil -> _evilDialogueState
+            else -> _dialogueState
         }
-        if (save.quantumDust < option.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
+        val token = when {
+            isCombined -> ++combinedReactionCounter
+            isEvil -> ++evilReactionCounter
+            else -> ++reactionCounter
         }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            val skins = (it.ownedBlockSkins + option.id).distinct()
-            it.copy(
-                quantumDust = it.quantumDust - option.quantumCost,
-                ownedBlockSkins = skins,
-                blockSkin = option.id,
-                achievements = applyEvilShopAchievements(it, ownedBlockSkins = skins, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.EVIL_BUY)
-        if (option == BlockSkinOption.BlockOfCreation) {
-            sayEvil(
-                "* The ancient prism hums with boundless potential.\n\n\"The Block of Creation is yours. Visit Inventory under More to imprint your vision upon the stones.\"",
-                ShopkeeperReaction.PURCHASE
-            )
-        } else {
-            sayEvil(
-                "* Obsidian sparks crackle over your ${option.displayName} stones.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-                ShopkeeperReaction.PURCHASE
-            )
-        }
-    }
 
-    fun setCustomBlockImage(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val context = getApplication<Application>()
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val original = BitmapFactory.decodeStream(stream)
-                    if (original != null) {
-                        val targetSize = 256
-                        val scaled = Bitmap.createScaledBitmap(original, targetSize, targetSize, true)
-                        val file = File(context.filesDir, "custom_block.png")
-                        FileOutputStream(file).use { out ->
-                            scaled.compress(Bitmap.CompressFormat.PNG, 95, out)
-                        }
-                        if (scaled !== original) {
-                            original.recycle()
-                        }
-                        _customBlockBitmap.value = scaled.asImageBitmap()
-                        updateAndPersist { it.copy(hasCustomBlockImage = true) }
-                        notifyStatus("Block of Creation image updated!")
-                    }
-                }
-            }.onFailure {
-                notifyStatus("Could not load selected image.")
-            }
-        }
-    }
+        if (isCombined) combinedDialogueJob?.cancel()
+        else if (isEvil) evilDialogueJob?.cancel()
+        else dialogueJob?.cancel()
 
-    fun buyOrEquipEvilMusicTrack(track: GameplayMusicTrack) {
-        if (!track.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (track.id in save.ownedMusicTracks) {
-            updateAndPersist { it.copy(musicTrack = track.id) }
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* Dark strings answer beneath the counter.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
-        }
-        if (save.quantumDust < track.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                quantumDust = it.quantumDust - track.quantumCost,
-                ownedMusicTracks = (it.ownedMusicTracks + track.id).distinct(),
-                musicTrack = track.id,
-                achievements = applyEvilShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.EVIL_BUY)
-        sayEvil(
-            "* Vinyl thunder ignites across the vault for ${track.label}.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
-        )
-    }
+        if (isEvil) audio.stopEvilVoice() else audio.stopShopkeeperVoice()
+        if (isEvil) evilVoiceStartedForCurrentDialogue = false else voiceStartedForCurrentDialogue = false
 
-    fun buyOrEquipEvilBlockSfxPack(option: BlockSfxPackOption) {
-        if (!option.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (option.id in save.ownedBlockSfxPacks) {
-            updateAndPersist { it.copy(blockSfxPack = option.id) }
-            audio.previewBlockSfxPack(option.id)
-            sayEvil(
-                "* The ${option.displayName} chimes answer cleanly.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
-        }
-        if (save.quantumDust < option.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                quantumDust = it.quantumDust - option.quantumCost,
-                ownedBlockSfxPacks = (it.ownedBlockSfxPacks + option.id).distinct(),
-                blockSfxPack = option.id,
-                achievements = applyEvilShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.previewBlockSfxPack(option.id)
-        sayEvil(
-            "* Razor harmonics awaken across ${option.displayName}.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
-        )
-    }
-
-    fun buyOrEquipEvilClearFx(option: ClearFxOption) {
-        if (!option.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (option.id in save.ownedClearFx) {
-            updateAndPersist { it.copy(clearFx = option.id) }
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* He inclines his horned brow at ${option.displayName}.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
-        }
-        if (save.quantumDust < option.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                quantumDust = it.quantumDust - option.quantumCost,
-                ownedClearFx = (it.ownedClearFx + option.id).distinct(),
-                clearFx = option.id,
-                achievements = applyEvilShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.EVIL_BUY)
-        sayEvil(
-            "* A rift snaps open around ${option.displayName}.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
-        )
-    }
-
-    fun buyOrEquipEvilGhostStyle(option: GhostStyleOption) {
-        if (!option.isEvilShop || !_saveState.value.evilShopUnlocked) return
-        val save = _saveState.value
-        if (option.id in save.ownedGhostStyles) {
-            updateAndPersist { it.copy(ghostStyle = option.id) }
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(
-                "* Phantom echoes ripple through ${option.displayName}.\n\n\"Already woven into your shadowed coat; let every falling piece sing out its darker note.\"",
-                ShopkeeperReaction.EQUIP
-            )
-            return
-        }
-        if (save.quantumDust < option.quantumCost) {
-            audio.playSfx(SfxType.EVIL_TAP)
-            sayEvil(evilBrokeDialogue.random(), ShopkeeperReaction.SHORT)
-            return
-        }
-        val newlyUnlocked = mutableListOf<String>()
-        updateAndPersist {
-            it.copy(
-                quantumDust = it.quantumDust - option.quantumCost,
-                ownedGhostStyles = (it.ownedGhostStyles + option.id).distinct(),
-                ghostStyle = option.id,
-                achievements = applyEvilShopAchievements(it, newlyUnlocked = newlyUnlocked)
-            )
-        }
-        notifyUnlockedAchievements(newlyUnlocked)
-        audio.playSfx(SfxType.EVIL_BUY)
-        sayEvil(
-            "* The hologram splits into ${option.displayName} shadows.\n\n\"Cold blue ash changes hands beneath the crimson sky; bind this rift to every brick you drop from high.\"",
-            ShopkeeperReaction.PURCHASE
-        )
-    }
-
-    private fun sayEvil(text: String, reaction: ShopkeeperReaction) {
-        evilDialogueJob?.cancel()
-        audio.stopEvilVoice()
-        evilVoiceStartedForCurrentDialogue = false
-        evilReactionCounter += 1
-        val segments = parseDialogueSegments(text)
-        _evilDialogueState.value = DialogueState(
+        val text = entry.text
+        targetState.value = DialogueState(
             visible = true,
             fullText = text,
             displayedText = "",
             typing = true,
             isSpeaking = false,
             voiceAmplitude = 0f,
-            reactionToken = evilReactionCounter,
-            reactionType = reaction
+            reactionToken = token,
+            reactionType = entry.reaction,
+            activeAction = entry.action,
+            actionToken = token,
+            activeChainId = chainId,
+            chainStepIndex = chainStepIndex,
+            chainTotalSteps = chainTotalSteps,
+            speakerLabel = speakerLabel ?: if (isCombined) "CyndyrAeternum & DragosDomini" else if (isEvil) "DragosDomini" else "CyndyrAeternum"
         )
-        evilDialogueJob = viewModelScope.launch {
-            val sb = StringBuilder(text.length)
-            for (seg in segments) {
-                if (seg.isSpoken) {
-                    val sfx = getEvilVoiceLineForText(seg.text)
-                    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-                    if (sfx != null) {
-                        evilVoiceStartedForCurrentDialogue = true
-                        audio.playEvilVoice(sfx) {
-                            done.complete(Unit)
-                        }
-                    } else {
-                        done.complete(Unit)
-                    }
-                    for (ch in seg.text) {
-                        sb.append(ch)
-                        _evilDialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(14L)
-                    }
-                    done.await()
-                    if (seg !== segments.last()) {
-                        delay(160L)
-                    }
-                } else {
-                    for (ch in seg.text) {
-                        sb.append(ch)
-                        _evilDialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(11L)
-                    }
-                }
-            }
-            _evilDialogueState.update { it.copy(typing = false) }
-        }
-    }
 
-    fun onEvilDialogueContinue() {
-        val d = _evilDialogueState.value
-        if (d.typing) {
-            val shouldStartVoice = !evilVoiceStartedForCurrentDialogue
-            evilDialogueJob?.cancel()
-            _evilDialogueState.update { it.copy(displayedText = d.fullText, typing = false) }
-            if (shouldStartVoice) {
-                val sfx = getEvilVoiceLineForText(d.fullText)
-                if (sfx != null) {
+        val job = viewModelScope.launch {
+            val sfx = entry.sfxType
+            val voiceDone = CompletableDeferred<Unit>()
+            if (sfx != null && sfx != SfxType.DIALOGUE) {
+                val useEvilVoice = isEvil || sfx.name.startsWith("EVIL_RIDDLE_")
+                if (useEvilVoice) {
                     evilVoiceStartedForCurrentDialogue = true
-                    audio.playEvilVoice(sfx)
-                }
-            }
-        } else {
-            dismissEvilDialogue()
-        }
-    }
-
-    fun dismissEvilDialogue() {
-        evilDialogueJob?.cancel()
-        audio.stopEvilVoice()
-        _evilDialogueState.value = DialogueState(visible = false, isSpeaking = false, voiceAmplitude = 0f)
-    }
-
-    private data class DialogueSegment(
-        val text: String,
-        val isSpoken: Boolean
-    )
-
-    private fun parseDialogueSegments(text: String): List<DialogueSegment> {
-        val segments = mutableListOf<DialogueSegment>()
-        var idx = 0
-        while (idx < text.length) {
-            val openQuote = text.indexOf('"', idx)
-            if (openQuote == -1) {
-                segments.add(DialogueSegment(text.substring(idx), isSpoken = false))
-                break
-            }
-            if (openQuote > idx) {
-                segments.add(DialogueSegment(text.substring(idx, openQuote), isSpoken = false))
-            }
-            val closeQuote = text.indexOf('"', openQuote + 1)
-            if (closeQuote == -1) {
-                segments.add(DialogueSegment(text.substring(openQuote), isSpoken = true))
-                break
-            }
-            segments.add(DialogueSegment(text.substring(openQuote, closeQuote + 1), isSpoken = true))
-            idx = closeQuote + 1
-        }
-        return segments
-    }
-
-    private fun getVoiceLineForText(text: String): SfxType? {
-        return when {
-            text.contains("Welcome.") -> SfxType.VOICE_WELCOME
-            text.contains("Take your time.") -> SfxType.VOICE_TAKE_YOUR_TIME
-            text.contains("See anything you like?") -> SfxType.VOICE_SEE_ANYTHING
-            text.contains("Pleasure doing business.") -> SfxType.VOICE_PLEASURE
-            text.contains("Already yours.") -> SfxType.VOICE_ALREADY_YOURS
-            text.contains("...again?") -> SfxType.VOICE_AGAIN
-            text.contains("I am still here.") -> SfxType.VOICE_STILL_HERE
-            text.contains("You could actually buy something.") -> SfxType.VOICE_ACTUALLY_BUY
-            text.contains("mmmmm richer") || text.contains("don't give credit") -> SfxType.VOICE_MMMM_RICHER
-            text.contains("little short") -> SfxType.VOICE_LITTLE_SHORT
-            text.contains("enough Stardust") -> SfxType.VOICE_NOT_ENOUGH
-            else -> null
-        }
-    }
-
-    private fun getEvilVoiceLineForText(text: String): SfxType? {
-        return when {
-            text.contains("Two glowing coals") -> SfxType.EVIL_RIDDLE_LOCKED_1
-            text.contains("Three sixes wait") -> SfxType.EVIL_RIDDLE_LOCKED_2
-            text.contains("What sleeps unseen") -> SfxType.EVIL_RIDDLE_LOCKED_3
-            text.contains("scale tips light") -> SfxType.EVIL_RIDDLE_LOCKED_SHORT
-            text.contains("Four sixes fell") -> SfxType.EVIL_RIDDLE_REVEAL
-            text.contains("One road crawls slow") -> SfxType.EVIL_RIDDLE_GREET_1
-            text.contains("Surrender soft brakes") -> SfxType.EVIL_RIDDLE_GREET_2
-            text.contains("I bear his horns") -> SfxType.EVIL_RIDDLE_GREET_3
-            text.contains("Spin a purple cross") -> SfxType.EVIL_RIDDLE_GREET_4
-            text.contains("Poke the ember twice") -> SfxType.EVIL_RIDDLE_PEEVED_1
-            text.contains("Noise without tribute") -> SfxType.EVIL_RIDDLE_PEEVED_2
-            text.contains("Common starlight glitters") -> SfxType.EVIL_RIDDLE_BROKE_1
-            text.contains("Empty hollow palms") -> SfxType.EVIL_RIDDLE_BROKE_2
-            text.contains("Cold blue ash changes hands") -> SfxType.EVIL_RIDDLE_BUY
-            text.contains("Already woven into") -> SfxType.EVIL_RIDDLE_EQUIP
-            else -> null
-        }
-    }
-
-    private fun detectShopkeeperAction(text: String): ShopkeeperAction {
-        val lower = text.lowercase(Locale.US)
-        return when {
-            lower.contains("looks up from the counter") -> ShopkeeperAction.LOOKS_UP
-            lower.contains("slowly looks up") -> ShopkeeperAction.SLOWLY_LOOKS_UP
-            lower.contains("smiles") -> ShopkeeperAction.SMILES
-            lower.contains("straightens") -> ShopkeeperAction.STRAIGHTENS_STAND
-            lower.contains("watches you") -> ShopkeeperAction.WATCHES
-            lower.contains("sighs") -> ShopkeeperAction.SIGHS
-            lower.contains("looks at your stardust") -> ShopkeeperAction.LOOKS_AT_STARDUST
-            lower.contains("checks the price") -> ShopkeeperAction.CHECKS_PRICE
-            lower.contains("folds their arms") -> ShopkeeperAction.FOLDS_ARMS
-            lower.contains("gestures toward") -> ShopkeeperAction.GESTURES_THEME
-            lower.contains("hands over") -> ShopkeeperAction.HANDS_OVER_THEME
-            else -> ShopkeeperAction.NONE
-        }
-    }
-
-    private fun say(text: String, reaction: ShopkeeperReaction = ShopkeeperReaction.GREET) {
-        dialogueJob?.cancel()
-        // Immediately cut off any currently playing voice line on every click
-        audio.stopShopkeeperVoice()
-        voiceStartedForCurrentDialogue = false
-        reactionCounter += 1
-
-        val action = detectShopkeeperAction(text)
-        val segments = parseDialogueSegments(text)
-
-        _dialogueState.value = DialogueState(
-            visible = true,
-            fullText = text,
-            displayedText = "",
-            typing = true,
-            isSpeaking = false,
-            voiceAmplitude = 0f,
-            reactionToken = reactionCounter,
-            reactionType = reaction,
-            activeAction = action,
-            actionToken = reactionCounter
-        )
-
-        dialogueJob = viewModelScope.launch {
-            val sb = StringBuilder(text.length)
-            for (seg in segments) {
-                if (seg.isSpoken) {
-                    val sfx = getVoiceLineForText(seg.text)
-                    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-                    if (sfx != null) {
-                        voiceStartedForCurrentDialogue = true
-                        audio.playShopkeeperVoice(sfx) {
-                            done.complete(Unit)
-                        }
-                    } else {
-                        done.complete(Unit)
-                    }
-
-                    // Type the quoted spoken line while the voice plays
-                    for (ch in seg.text) {
-                        sb.append(ch)
-                        _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(13L)
-                    }
-
-                    done.await()
-                    if (seg !== segments.last()) {
-                        delay(160L)
-                    }
+                    audio.playEvilVoice(sfx) { voiceDone.complete(Unit) }
                 } else {
-                    // Narration (* lines): strictly silent, mouth closed, no voice audio
-                    for (ch in seg.text) {
-                        sb.append(ch)
-                        _dialogueState.update { it.copy(displayedText = sb.toString()) }
-                        delay(11L)
-                    }
+                    voiceStartedForCurrentDialogue = true
+                    audio.playShopkeeperVoice(sfx) { voiceDone.complete(Unit) }
                 }
+            } else {
+                voiceDone.complete(Unit)
             }
-            _dialogueState.update { it.copy(typing = false) }
+            val sb = StringBuilder(text.length)
+            for (ch in text) {
+                sb.append(ch)
+                targetState.update { it.copy(displayedText = sb.toString()) }
+                delay(12L)
+            }
+            targetState.update { it.copy(typing = false) }
+            voiceDone.await()
+        }
+
+        when {
+            isCombined -> combinedDialogueJob = job
+            isEvil -> evilDialogueJob = job
+            else -> dialogueJob = job
         }
     }
 
-    fun onDialogueContinue() {
-        val d = _dialogueState.value
+    fun onDialogueContinue() = continueDialogueInternal(isEvil = false, isCombined = false)
+    fun onEvilDialogueContinue() = continueDialogueInternal(isEvil = true, isCombined = false)
+    fun onCombinedDialogueContinue() = continueDialogueInternal(isEvil = false, isCombined = true)
+
+    private fun continueDialogueInternal(isEvil: Boolean, isCombined: Boolean) {
+        val state = when {
+            isCombined -> _combinedDialogueState
+            isEvil -> _evilDialogueState
+            else -> _dialogueState
+        }
+        val job = when {
+            isCombined -> combinedDialogueJob
+            isEvil -> evilDialogueJob
+            else -> dialogueJob
+        }
+        val d = state.value
         if (d.typing) {
-            // Fast-finish typing on tap; if narration was skipped before speech began, start the voice now
-            val shouldStartVoice = !voiceStartedForCurrentDialogue
-            dialogueJob?.cancel()
-            _dialogueState.update { it.copy(displayedText = d.fullText, typing = false) }
-            if (shouldStartVoice) {
-                val sfx = getVoiceLineForText(d.fullText)
-                if (sfx != null) {
-                    voiceStartedForCurrentDialogue = true
-                    audio.playShopkeeperVoice(sfx)
+            job?.cancel()
+            state.update { it.copy(displayedText = d.fullText, typing = false) }
+            return
+        }
+        val activeChain = when {
+            isCombined -> activeCombinedChain
+            isEvil -> activeEvilChain
+            else -> activeCosmicChain
+        }
+        if (activeChain != null && d.activeChainId == activeChain.chainId) {
+            val nextIdx = d.chainStepIndex + 1
+            if (nextIdx < activeChain.lines.size) {
+                playChainStep(activeChain, nextIdx, isEvil, isCombined)
+                return
+            } else {
+                val newlyUnlocked = mutableListOf<String>()
+                updateAndPersist { save ->
+                    val ach = save.achievements.toMutableMap()
+                    unlockAchievementIfNeeded(ach, activeChain.achievementKey, newlyUnlocked)
+                    save.copy(achievements = ach)
+                }
+                notifyUnlockedAchievements(newlyUnlocked)
+                when {
+                    isCombined -> activeCombinedChain = null
+                    isEvil -> activeEvilChain = null
+                    else -> activeCosmicChain = null
                 }
             }
-        } else {
-            dialogueJob?.cancel()
+        }
+        if (isCombined) {
+            combinedDialogueJob?.cancel()
             audio.stopShopkeeperVoice()
-            _dialogueState.value = DialogueState(visible = false, isSpeaking = false, voiceAmplitude = 0f)
+            _combinedDialogueState.value = DialogueState(visible = false)
+        } else if (isEvil) {
+            dismissEvilDialogue()
+        } else {
+            dismissDialogue()
         }
     }
 
     fun dismissDialogue() {
         dialogueJob?.cancel()
         audio.stopShopkeeperVoice()
-        _dialogueState.value = DialogueState(visible = false, isSpeaking = false, voiceAmplitude = 0f)
+        _dialogueState.value = DialogueState(visible = false)
+    }
+
+    fun dismissEvilDialogue() {
+        evilDialogueJob?.cancel()
+        audio.stopEvilVoice()
+        _evilDialogueState.value = DialogueState(visible = false)
+    }
+
+    fun replayReconciliationCutscene() {
+        _activeCutscene.value = ActiveCutsceneState(
+            kind = CutsceneKind.RECONCILIATION,
+            beats = DialogueEngine.reconciliationCutsceneBeats,
+            stepIndex = 0
+        )
+    }
+
+    fun advanceCutscene() {
+        val cur = _activeCutscene.value ?: return
+        if (cur.stepIndex + 1 < cur.beats.size) {
+            _activeCutscene.value = cur.copy(stepIndex = cur.stepIndex + 1)
+        } else {
+            _activeCutscene.value = null
+        }
+    }
+
+    fun skipOrDismissCutscene() {
+        _activeCutscene.value = null
+    }
+
+    // =========================================================
+    // GOOGLE PLAY GAMES CLOUD SYNC
+    // =========================================================
+
+    fun refreshCloudAuth(activity: Activity?) {
+        cachedActivity = activity
+        viewModelScope.launch {
+            cloudManager.refreshAuthStatus(activity)
+        }
+    }
+
+    fun signInPlayGames(activity: Activity?) {
+        cachedActivity = activity
+        viewModelScope.launch {
+            val ok = cloudManager.interactiveSignIn(activity)
+            if (ok && _saveState.value.cloudAutoSync) {
+                syncCloudNow(activity)
+            }
+        }
+    }
+
+    fun syncCloudNow(activity: Activity? = cachedActivity) {
+        viewModelScope.launch {
+            val result = cloudManager.syncSnapshot(activity, _saveState.value)
+            result.onSuccess { updatedSave ->
+                if (updatedSave != null) {
+                    _saveState.value = updatedSave
+                    syncAudioSettings(updatedSave)
+                    repository.persist(updatedSave)
+                }
+            }
+        }
+    }
+
+    private fun maybeAutoSyncCloud() {
+        val save = _saveState.value
+        if (save.cloudAutoSync && cloudManager.uiState.value.isSignedIn && cachedActivity != null) {
+            syncCloudNow(cachedActivity)
+        }
+    }
+
+    fun resolveCloudConflict(activity: Activity? = cachedActivity, useCloud: Boolean) {
+        viewModelScope.launch {
+            val res = cloudManager.resolveConflict(activity, useCloud)
+            res.onSuccess { finalSave ->
+                if (finalSave != null) {
+                    _saveState.value = finalSave
+                    syncAudioSettings(finalSave)
+                    repository.persist(finalSave)
+                }
+            }
+        }
+    }
+
+    fun dismissCloudConflict() {
+        cloudManager.dismissConflict()
+    }
+
+    fun setCloudAutoSync(enabled: Boolean) {
+        updateAndPersist { it.copy(cloudAutoSync = enabled) }
     }
 
     // =========================================================
@@ -1838,6 +2358,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         val result = SaveCodec.decodeSave(raw, _saveState.value)
         result.onSuccess { imported ->
             updateAndPersist { imported }
+            loadCreationImages(imported.creationOverrides)
             audio.playSfx(SfxType.LINE_CLEAR)
             _statusMessage.tryEmit("STARFALL save loaded successfully.")
         }.onFailure { err ->
@@ -1852,9 +2373,12 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         gameLoopJob?.cancel()
         lockDelayJob?.cancel()
+        bossTickJob?.cancel()
         badgeClearJob?.cancel()
+        clearFlashJob?.cancel()
         dialogueJob?.cancel()
         evilDialogueJob?.cancel()
+        combinedDialogueJob?.cancel()
         audio.release()
         super.onCleared()
     }

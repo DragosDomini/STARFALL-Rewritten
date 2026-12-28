@@ -24,6 +24,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -56,10 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.CloudSyncUiState
 import com.example.model.GameplayMusicTrack
 import com.example.model.SaveData
 import com.example.ui.components.CosmicBackRow
 import com.example.ui.components.CosmicButton
+import com.example.ui.components.CosmicButtonStyle
 import com.example.ui.theme.CosmicBorderPrimary
 import com.example.ui.theme.CosmicDivider
 import com.example.ui.theme.CosmicMuted
@@ -86,7 +91,11 @@ fun SettingsScreen(
     onImportSave: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenEvilShop: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    onCloudAutoSyncToggle: (Boolean) -> Unit = {},
+    onCloudSignIn: () -> Unit = {},
+    onCloudSyncNow: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -260,6 +269,84 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // Google Play Games Cloud Sync Panel
+            Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .testTag("settings_cloud_sync_card")
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xAA08111E))
+                        .border(1.dp, Color(0x665DE6FF), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                cloudSyncState.syncing -> Icons.Rounded.CloudSync
+                                cloudSyncState.isSignedIn -> Icons.Rounded.CloudDone
+                                else -> Icons.Rounded.CloudOff
+                            },
+                            contentDescription = null,
+                            tint = if (cloudSyncState.isSignedIn) QuantumCyan else CosmicMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CLOUD SAVES (PLAY GAMES)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CosmicText
+                            )
+                            Text(
+                                text = cloudSyncState.playerDisplayName,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = if (cloudSyncState.isSignedIn) QuantumCyan else CosmicMuted
+                            )
+                        }
+                    }
+
+                    if (cloudSyncState.statusNote.isNotBlank()) {
+                        Text(
+                            text = cloudSyncState.statusNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicSubtle,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    SettingSwitchRow(
+                        icon = Icons.Rounded.CloudSync,
+                        label = "Auto-Sync Cloud Save",
+                        checked = saveData.cloudAutoSync,
+                        onCheckedChange = onCloudAutoSyncToggle,
+                        testTag = "settings_cloud_autosync_toggle"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CosmicButton(
+                            text = if (cloudSyncState.isSignedIn) "CONNECTED" else "SIGN IN",
+                            style = if (cloudSyncState.isSignedIn) CosmicButtonStyle.Secondary else CosmicButtonStyle.Primary,
+                            onClick = onCloudSignIn,
+                            testTag = "settings_cloud_signin_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                        CosmicButton(
+                            text = if (cloudSyncState.syncing) "SYNCING…" else "SYNC NOW",
+                            onClick = onCloudSyncNow,
+                            testTag = "settings_cloud_sync_now_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
 
             CosmicButton(
                 text = stringResource(R.string.action_achievements),

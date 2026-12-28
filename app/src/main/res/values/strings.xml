@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">STARFALL</string>
+    <string name="game_services_project_id" translatable="false">0000000000</string>
     <string name="logo_desc">STARFALL Logo</string>
     <string name="tagline">DROP THE BLOCKS.\nCLEAR THE LINES.\nSURVIVE THE FALL.</string>
     <string name="subtitle">A cosmic falling-tetrimino game for mobile.</string>
@@ -58,14 +59,28 @@
     <string name="theme_owned">OWNED</string>
     <string name="theme_equipped">EQUIPPED</string>
     <string name="shop_tab_skins">SKINS</string>
+    <string name="shop_tab_ghost">GHOST PIECE</string>
+    <string name="shop_tab_clear_fx">CLEAR FX</string>
     <string name="shop_tab_music">MUSIC</string>
-    <string name="shop_tab_themes">THEMES</string>
+    <string name="shop_tab_themes">INTERFACES</string>
     <string name="shop_tab_sfx">SFX</string>
+    <string name="shop_tab_character">CHARACTER</string>
     <string name="shop_tab_more">MORE</string>
     <string name="shop_music_hint">Tap the play button to preview any track.</string>
     <string name="shop_sfx_hint">Tap the speaker button to test block sounds.</string>
+    <string name="shop_section_skins">BLOCK SKINS</string>
+    <string name="shop_section_textures">BLOCK TEXTURES</string>
+    <string name="shop_section_particles">PARTICLE EFFECTS</string>
+    <string name="shop_section_themes">INTERFACE THEMES</string>
+    <string name="shop_section_borders">BORDER STYLES</string>
+    <string name="shop_section_buttons">BUTTON STYLES</string>
+    <string name="shop_section_character">CHARACTER ITEMS</string>
     <string name="shop_section_clear_fx">LINE CLEAR FX</string>
     <string name="shop_section_ghost_style">GHOST PIECE STYLE</string>
+    <string name="shop_secret_lore_btn">SECRET LORE</string>
+    <string name="evil_secret_lore_btn">WHISPER PAST</string>
+    <string name="shop_completion_progress">%1$d / %2$d COSMIC ITEMS</string>
+    <string name="evil_completion_progress">%1$d / %2$d VAULT ITEMS</string>
     <string name="shop_preview_play">Preview audio</string>
     <string name="shop_preview_stop">Stop preview</string>
 
@@ -116,7 +131,7 @@
     <string name="evil_vault_seal_desc">Only glowing eyes pierce the darkness.\nPay Stardust to shatter the veil and unlock the Dark Vault.</string>
     <string name="evil_vault_seal_action">SHATTER THE VEIL</string>
     <string name="evil_vault_seal_short">Need %1$d more Stardust</string>
-    <string name="evil_vault_locked_teaser">Shatter the Veil above to unlock 5 tabs of Quantum Dust wares.</string>
+    <string name="evil_vault_locked_teaser">Shatter the Veil above to unlock 7 tabs of Quantum Dust wares.</string>
     <string name="shop_dark_vault_shortcut">DARK VAULT</string>
     <string name="shop_dark_vault_key_title">DARK VAULT KEY</string>
     <string name="shop_dark_vault_key_desc">Reveal the shadowed twin shopkeeper &amp; unlock Quantum Dust wares.</string>
@@ -129,4 +144,17 @@
     <string name="inventory_secret_badge">GL1TCH</string>
     <string name="achievement_toast_unlocked">ACHIEVEMENT UNLOCKED</string>
     <string name="achievement_toast_secret">SECRET TROPHY UNLOCKED</string>
+
+    <string name="pause_tab_audio">Audio</string>
+    <string name="pause_tab_music">Music</string>
+    <string name="pause_tab_achievements">Achievements</string>
+    <string name="pause_audio_heading">AUDIO &amp; MUTES</string>
+    <string name="pause_music_heading">MUSIC SWITCHER</string>
+    <string name="pause_achievements_heading">ACHIEVEMENTS</string>
+    <string name="pause_status_muted">MUTED</string>
+    <string name="pause_status_on">ON</string>
+    <string name="pause_now_playing">NOW PLAYING: %1$s</string>
+    <string name="pause_locked_tracks">UNLOCK IN SHOP</string>
+    <string name="pause_master_mute">MUTE ALL</string>
+    <string name="pause_master_unmute">UNMUTE ALL</string>
 </resources>

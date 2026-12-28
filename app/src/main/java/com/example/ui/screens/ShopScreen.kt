@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -57,27 +59,41 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.BlockSfxPackOption
 import com.example.model.BlockSkinOption
+import com.example.model.BlockTextureOption
+import com.example.model.CatalogCompletion
+import com.example.model.CharacterItemDef
 import com.example.model.ClearFxOption
 import com.example.model.DialogueState
 import com.example.model.EVIL_SHOP_REVEAL_COST
 import com.example.model.GameplayMusicTrack
 import com.example.model.GhostStyleOption
+import com.example.model.ParticleStyleOption
+import com.example.model.STARFALL_CHARACTER_ITEMS
 import com.example.model.SaveData
+import com.example.model.SecretLoreGates
 import com.example.model.ShopTab
 import com.example.model.StarfallThemeOption
+import com.example.model.UiBorderOption
+import com.example.model.UiButtonOption
 import com.example.ui.components.AudioShopRowCard
 import com.example.ui.components.BlockSkinShopCard
+import com.example.ui.components.BlockTextureShopCard
+import com.example.ui.components.CharacterItemShopCard
 import com.example.ui.components.ClearFxShopCard
 import com.example.ui.components.CosmicBackRow
 import com.example.ui.components.GhostStyleShopCard
+import com.example.ui.components.ParticleStyleShopCard
 import com.example.ui.components.ShopCategoryTabBar
 import com.example.ui.components.ThemeShopCard
+import com.example.ui.components.UiBorderShopCard
+import com.example.ui.components.UiButtonShopCard
 import com.example.ui.theme.CosmicBorder
 import com.example.ui.theme.CosmicMuted
 import com.example.ui.theme.CosmicOwned
@@ -95,14 +111,20 @@ fun ShopScreen(
     onTapShopkeeper: () -> Unit,
     onBuyOrEquipTheme: (StarfallThemeOption) -> Unit,
     onBuyOrEquipBlockSkin: (BlockSkinOption) -> Unit,
+    onBuyOrEquipBlockTexture: (BlockTextureOption) -> Unit,
+    onBuyOrEquipParticleStyle: (ParticleStyleOption) -> Unit,
+    onBuyOrEquipBorderStyle: (UiBorderOption) -> Unit,
+    onBuyOrEquipButtonStyle: (UiButtonOption) -> Unit,
     onBuyOrEquipMusicTrack: (GameplayMusicTrack) -> Unit,
     onBuyOrEquipBlockSfxPack: (BlockSfxPackOption) -> Unit,
     onBuyOrEquipClearFx: (ClearFxOption) -> Unit,
     onBuyOrEquipGhostStyle: (GhostStyleOption) -> Unit,
+    onBuyOrEquipCharacterItem: (CharacterItemDef) -> Unit,
     onPreviewMusic: (String) -> Unit,
     onStopMusicPreview: () -> Unit,
     onPreviewSfxPack: (String) -> Unit,
     onDialogueContinue: () -> Unit,
+    onStartSecretLore: () -> Unit,
     onOpenEvilShop: () -> Unit,
     onUnlockEvilShop: () -> Unit,
     modifier: Modifier = Modifier
@@ -286,6 +308,52 @@ fun ShopScreen(
                                 )
                             }
 
+                            // Shop Completion Progress + Secret Lore Button
+                            val cosmicOwned = remember(saveData) { CatalogCompletion.cosmicOwnedCount(saveData) }
+                            val cosmicTotal = remember { CatalogCompletion.cosmicPurchasableCount() }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.shop_completion_progress, cosmicOwned, cosmicTotal),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = CosmicOwned
+                                )
+                                val secretLoreUnlocked = remember(saveData) {
+                                    SecretLoreGates.canAccessCosmicSecretLore(saveData)
+                                }
+                                if (secretLoreUnlocked) {
+                                    Row(
+                                        modifier = Modifier
+                                            .testTag("shop_secret_lore_button")
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xBB2C1854))
+                                            .border(1.dp, StardustGold.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = ripple(color = StardustGold),
+                                                onClick = onStartSecretLore
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Forum, null, tint = StardustGold, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            text = stringResource(R.string.shop_secret_lore_btn),
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = StardustGold
+                                        )
+                                    }
+                                }
+                            }
+
                             ShopCategoryTabBar(
                                 selectedTab = selectedTab,
                                 onSelectTab = { tab ->
@@ -307,228 +375,425 @@ fun ShopScreen(
                             ) { tab ->
                                 when (tab) {
                                     ShopTab.SKINS -> {
-                                        val skins = BlockSkinOption.cosmicItems
+                                        val skins = remember(saveData.ownedBlockSkins) {
+                                            BlockSkinOption.cosmicItems.filter { it.id !in saveData.ownedBlockSkins }
+                                        }
+                                        val textures = remember(saveData.ownedBlockTextures) {
+                                            BlockTextureOption.cosmicItems.filter { it.id !in saveData.ownedBlockTextures }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            skins.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { skin ->
-                                                        BlockSkinShopCard(
-                                                            option = skin,
-                                                            owned = skin.id in saveData.ownedBlockSkins,
-                                                            equipped = saveData.blockSkin == skin.id,
-                                                            photoSensitivity = saveData.photoSensitivity,
-                                                            threeD = saveData.threeD,
-                                                            onClick = { onBuyOrEquipBlockSkin(skin) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
+                                            if (skins.isEmpty() && textures.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All skins and textures are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_skins"
+                                                )
+                                            }
+                                            if (skins.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_skins),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold
+                                                )
+                                                skins.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { skin ->
+                                                            BlockSkinShopCard(
+                                                                option = skin,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                photoSensitivity = saveData.photoSensitivity,
+                                                                threeD = saveData.threeD,
+                                                                onClick = { onBuyOrEquipBlockSkin(skin) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                            if (textures.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_textures),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold,
+                                                    modifier = Modifier.padding(top = if (skins.isNotEmpty()) 4.dp else 0.dp)
+                                                )
+                                                textures.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { tex ->
+                                                            BlockTextureShopCard(
+                                                                option = tex,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipBlockTexture(tex) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ShopTab.GHOST -> {
+                                        val ghosts = remember(saveData.ownedGhostStyles) {
+                                            GhostStyleOption.cosmicItems.filter { it.id !in saveData.ownedGhostStyles }
+                                        }
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (ghosts.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All ghost styles are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_ghost"
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_ghost_style),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold
+                                                )
+                                                ghosts.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { style ->
+                                                            GhostStyleShopCard(
+                                                                option = style,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipGhostStyle(style) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ShopTab.CLEAR_FX -> {
+                                        val clearFx = remember(saveData.ownedClearFx) {
+                                            ClearFxOption.cosmicItems.filter { it.id !in saveData.ownedClearFx }
+                                        }
+                                        val particles = remember(saveData.ownedParticleStyles) {
+                                            ParticleStyleOption.cosmicItems.filter { it.id !in saveData.ownedParticleStyles }
+                                        }
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (clearFx.isEmpty() && particles.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All clear effects and particles are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_clear_fx"
+                                                )
+                                            }
+                                            if (clearFx.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_clear_fx),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold
+                                                )
+                                                clearFx.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { fx ->
+                                                            ClearFxShopCard(
+                                                                option = fx,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                photoSensitivity = saveData.photoSensitivity,
+                                                                onClick = { onBuyOrEquipClearFx(fx) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                            if (particles.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_particles),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold,
+                                                    modifier = Modifier.padding(top = if (clearFx.isNotEmpty()) 4.dp else 0.dp)
+                                                )
+                                                particles.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { p ->
+                                                            ParticleStyleShopCard(
+                                                                option = p,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipParticleStyle(p) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
                                     ShopTab.MUSIC -> {
+                                        val tracks = remember(saveData.ownedMusicTracks) {
+                                            GameplayMusicTrack.cosmicShopTracks.filter { it.id !in saveData.ownedMusicTracks }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.shop_music_hint),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = CosmicMuted,
-                                                fontSize = 11.sp
-                                            )
-                                            GameplayMusicTrack.cosmicShopTracks.forEach { track ->
-                                                AudioShopRowCard(
-                                                    title = track.label,
-                                                    description = track.description,
-                                                    cost = track.cost,
-                                                    owned = track.id in saveData.ownedMusicTracks,
-                                                    equipped = saveData.musicTrack == track.id,
-                                                    isPreviewing = previewingTrackId == track.id,
-                                                    isMusic = true,
-                                                    testTag = "shop_music_${track.id.lowercase()}",
-                                                    previewTestTag = "shop_music_preview_${track.id.lowercase()}",
-                                                    onSelect = { onBuyOrEquipMusicTrack(track) },
-                                                    onPreview = { onPreviewMusic(track.id) }
+                                            if (tracks.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All music tracks are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_music"
                                                 )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_music_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = CosmicMuted,
+                                                    fontSize = 11.sp
+                                                )
+                                                tracks.forEach { track ->
+                                                    AudioShopRowCard(
+                                                        title = track.label,
+                                                        description = track.description,
+                                                        cost = track.cost,
+                                                        owned = false,
+                                                        equipped = false,
+                                                        isPreviewing = previewingTrackId == track.id,
+                                                        isMusic = true,
+                                                        testTag = "shop_music_${track.id.lowercase()}",
+                                                        previewTestTag = "shop_music_preview_${track.id.lowercase()}",
+                                                        onSelect = { onBuyOrEquipMusicTrack(track) },
+                                                        onPreview = { onPreviewMusic(track.id) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
 
                                     ShopTab.THEMES -> {
-                                        val themes = StarfallThemeOption.cosmicItems
+                                        val themes = remember(saveData.ownedThemes) {
+                                            StarfallThemeOption.cosmicItems.filter { it.id !in saveData.ownedThemes }
+                                        }
+                                        val borders = remember(saveData.ownedBorderStyles) {
+                                            UiBorderOption.cosmicItems.filter { it.id !in saveData.ownedBorderStyles }
+                                        }
+                                        val buttons = remember(saveData.ownedButtonStyles) {
+                                            UiButtonOption.cosmicItems.filter { it.id !in saveData.ownedButtonStyles }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            themes.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { theme ->
-                                                        ThemeShopCard(
-                                                            option = theme,
-                                                            owned = theme.id in saveData.ownedThemes,
-                                                            equipped = saveData.theme == theme.id,
-                                                            onClick = { onBuyOrEquipTheme(theme) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
+                                            if (themes.isEmpty() && borders.isEmpty() && buttons.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All themes, borders, and buttons are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_themes"
+                                                )
+                                            }
+                                            if (themes.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_themes),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold
+                                                )
+                                                themes.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { theme ->
+                                                            ThemeShopCard(
+                                                                option = theme,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipTheme(theme) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                            if (borders.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_borders),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold,
+                                                    modifier = Modifier.padding(top = if (themes.isNotEmpty()) 4.dp else 0.dp)
+                                                )
+                                                borders.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { b ->
+                                                            UiBorderShopCard(
+                                                                option = b,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipBorderStyle(b) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                            if (buttons.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_buttons),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold,
+                                                    modifier = Modifier.padding(top = if (themes.isNotEmpty() || borders.isNotEmpty()) 4.dp else 0.dp)
+                                                )
+                                                buttons.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { btn ->
+                                                            UiButtonShopCard(
+                                                                option = btn,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipButtonStyle(btn) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
                                     ShopTab.SFX -> {
+                                        val sfxPacks = remember(saveData.ownedBlockSfxPacks) {
+                                            BlockSfxPackOption.cosmicItems.filter { it.id !in saveData.ownedBlockSfxPacks }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.shop_sfx_hint),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = CosmicMuted,
-                                                fontSize = 11.sp
-                                            )
-                                            BlockSfxPackOption.cosmicItems.forEach { pack ->
-                                                AudioShopRowCard(
-                                                    title = pack.displayName,
-                                                    description = pack.description,
-                                                    cost = pack.cost,
-                                                    owned = pack.id in saveData.ownedBlockSfxPacks,
-                                                    equipped = saveData.blockSfxPack == pack.id,
-                                                    isPreviewing = false,
-                                                    isMusic = false,
-                                                    testTag = "shop_sfx_${pack.id.lowercase()}",
-                                                    previewTestTag = "shop_sfx_preview_${pack.id.lowercase()}",
-                                                    onSelect = { onBuyOrEquipBlockSfxPack(pack) },
-                                                    onPreview = { onPreviewSfxPack(pack.id) }
+                                            if (sfxPacks.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All sound packs are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_sfx"
                                                 )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_sfx_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = CosmicMuted,
+                                                    fontSize = 11.sp
+                                                )
+                                                sfxPacks.forEach { pack ->
+                                                    AudioShopRowCard(
+                                                        title = pack.displayName,
+                                                        description = pack.description,
+                                                        cost = pack.cost,
+                                                        owned = false,
+                                                        equipped = false,
+                                                        isPreviewing = false,
+                                                        isMusic = false,
+                                                        testTag = "shop_sfx_${pack.id.lowercase()}",
+                                                        previewTestTag = "shop_sfx_preview_${pack.id.lowercase()}",
+                                                        onSelect = { onBuyOrEquipBlockSfxPack(pack) },
+                                                        onPreview = { onPreviewSfxPack(pack.id) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
 
-                                    ShopTab.MORE -> {
+                                    ShopTab.CHARACTER -> {
+                                        val cosmicCharItems = remember(saveData.ownedCharacterItems) {
+                                            STARFALL_CHARACTER_ITEMS.filter {
+                                                !it.isEvilShop && !it.isCombinedShop && !it.isSecret &&
+                                                    it.id !in saveData.ownedCharacterItems
+                                            }
+                                        }
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.shop_section_clear_fx),
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp,
-                                                letterSpacing = 1.4.sp,
-                                                color = StardustGold
-                                            )
-                                            ClearFxOption.cosmicItems.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { fx ->
-                                                        ClearFxShopCard(
-                                                            option = fx,
-                                                            owned = fx.id in saveData.ownedClearFx,
-                                                            equipped = saveData.clearFx == fx.id,
-                                                            photoSensitivity = saveData.photoSensitivity,
-                                                            onClick = { onBuyOrEquipClearFx(fx) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                    }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-
-                                            Text(
-                                                text = stringResource(R.string.shop_section_ghost_style),
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp,
-                                                letterSpacing = 1.4.sp,
-                                                color = StardustGold,
-                                                modifier = Modifier.padding(top = 4.dp)
-                                            )
-                                            GhostStyleOption.cosmicItems.chunked(2).forEach { pair ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    pair.forEach { style ->
-                                                        GhostStyleShopCard(
-                                                            option = style,
-                                                            owned = style.id in saveData.ownedGhostStyles,
-                                                            equipped = saveData.ghostStyle == style.id,
-                                                            onClick = { onBuyOrEquipGhostStyle(style) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                    }
-                                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-
-                                            // Dark Vault shortcut inside MORE tab (only shown after Dark Vault is unlocked)
-                                            if (saveData.evilShopUnlocked) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(top = 6.dp)
-                                                        .testTag("shop_more_dark_vault_card")
-                                                        .clip(RoundedCornerShape(16.dp))
-                                                        .background(
-                                                            Brush.horizontalGradient(
-                                                                listOf(Color(0xEE2B0719), Color(0xEE11030E))
+                                            if (cosmicCharItems.isEmpty()) {
+                                                ShopEmptyState(
+                                                    text = "All character items here are owned — equip them in Inventory.",
+                                                    testTag = "shop_empty_character"
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.shop_section_character),
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 1.4.sp,
+                                                    color = StardustGold
+                                                )
+                                                cosmicCharItems.chunked(2).forEach { pair ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        pair.forEach { item ->
+                                                            CharacterItemShopCard(
+                                                                item = item,
+                                                                owned = false,
+                                                                equipped = false,
+                                                                onClick = { onBuyOrEquipCharacterItem(item) },
+                                                                modifier = Modifier.weight(1f)
                                                             )
-                                                        )
-                                                        .border(
-                                                            1.2.dp,
-                                                            QuantumCyan,
-                                                            RoundedCornerShape(16.dp)
-                                                        )
-                                                        .clickable(
-                                                            interactionSource = remember { MutableInteractionSource() },
-                                                            indication = ripple(color = QuantumCyan),
-                                                            onClick = {
-                                                                onStopMusicPreview()
-                                                                onOpenEvilShop()
-                                                            }
-                                                        )
-                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.BlurOn,
-                                                        contentDescription = null,
-                                                        tint = QuantumCyan,
-                                                        modifier = Modifier.size(22.dp)
-                                                    )
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = stringResource(R.string.shop_dark_vault_shortcut),
-                                                            fontFamily = SpaceGroteskFontFamily,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            fontSize = 12.sp,
-                                                            letterSpacing = 1.2.sp,
-                                                            color = Color(0xFFFFD6DF)
-                                                        )
-                                                        Text(
-                                                            text = stringResource(R.string.shop_dark_vault_open_desc),
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            fontSize = 10.sp,
-                                                            color = Color(0xFFB38FA0),
-                                                            maxLines = 2
-                                                        )
+                                                        }
+                                                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                                     }
                                                 }
                                             }
@@ -610,13 +875,30 @@ fun ShopScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = dialogueState.displayedText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = CosmicText,
-                    lineHeight = 21.sp,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (!dialogueState.speakerLabel.isNullOrBlank() || dialogueState.chainTotalSteps > 0) {
+                        val headerText = buildString {
+                            if (!dialogueState.speakerLabel.isNullOrBlank()) append(dialogueState.speakerLabel)
+                            if (dialogueState.chainTotalSteps > 0) {
+                                if (isNotEmpty()) append(" • ")
+                                append("${dialogueState.chainStepIndex + 1}/${dialogueState.chainTotalSteps}")
+                            }
+                        }
+                        Text(
+                            text = headerText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = StardustGold
+                        )
+                    }
+                    Text(
+                        text = dialogueState.displayedText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = CosmicText,
+                        lineHeight = 21.sp
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -638,3 +920,34 @@ fun ShopScreen(
     }
 }
 
+@Composable
+private fun ShopEmptyState(
+    text: String,
+    testTag: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x99190E33))
+            .border(1.dp, CosmicOwned.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = CosmicOwned,
+            modifier = Modifier.size(26.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = CosmicMuted,
+            textAlign = TextAlign.Center,
+            lineHeight = 18.sp
+        )
+    }
+}

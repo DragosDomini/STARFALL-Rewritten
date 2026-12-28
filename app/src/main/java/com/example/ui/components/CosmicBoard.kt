@@ -50,9 +50,14 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ActivePiece
 import com.example.model.BOARD_HEIGHT
 import com.example.model.BOARD_WIDTH
+import com.example.model.BlockCreationOverride
+import com.example.model.BlockCreationSlot
 import com.example.model.BlockSkinOption
+import com.example.model.BlockTextureOption
 import com.example.model.ClearFxOption
 import com.example.model.GhostStyleOption
+import com.example.model.ParticleStyleOption
+import com.example.model.UiBorderOption
 import com.example.model.PieceType
 import com.example.ui.theme.CosmicBoardBg
 import com.example.ui.theme.CosmicGridLine
@@ -523,7 +528,8 @@ private fun DrawScope.drawGhostCell(
     py: Float,
     cellSize: Float,
     metrics: CellMetrics,
-    ghostPulse: Float
+    ghostPulse: Float,
+    customGhostTint: Color? = null
 ) {
     val strokeW = (cellSize * 0.075f).coerceIn(1.3f, 2.6f)
     val baseAlpha = (0.28f * ghostPulse).coerceIn(0.12f, 0.45f)
@@ -726,6 +732,33 @@ private fun DrawScope.drawGhostCell(
             drawPath(runePath, ABYSSAL_CRIMSON, alpha = a * 0.9f, style = Stroke(width = strokeW * 0.95f))
             drawCircle(Color(0xFFFFD56B), (s * 0.11f).coerceAtLeast(1.4f), Offset(cx, cy), alpha = a)
         }
+        GhostStyleOption.Glitched -> {
+            val a = (0.88f * ghostPulse).coerceIn(0.45f, 0.96f)
+            val x0 = px + metrics.pad
+            val y0 = py + metrics.pad
+            val s = metrics.innerSize
+            val shift = (cellSize * 0.06f).coerceIn(1f, 2.2f)
+            drawRect(GLITCH_CYAN.copy(alpha = a * 0.72f), Offset(x0 - shift, y0), Size(s, s), style = Stroke(strokeW * 0.8f))
+            drawRect(GLITCH_CRIMSON.copy(alpha = a * 0.72f), Offset(x0 + shift, y0), Size(s, s), style = Stroke(strokeW * 0.8f))
+            drawRect(Color.White.copy(alpha = a * 0.45f), Offset(x0, y0 + s * 0.42f), Size(s, (s * 0.14f).coerceAtLeast(1.5f)))
+        }
+        GhostStyleOption.StarlightOutline,
+        GhostStyleOption.PrismShimmer,
+        GhostStyleOption.VoidPulse,
+        GhostStyleOption.TwinPhase -> {
+            drawNewGhostStyleCell(
+                style = ghostStyle,
+                px = px,
+                py = py,
+                cellSize = cellSize,
+                pad = metrics.pad,
+                innerSize = metrics.innerSize,
+                cornerRadius = metrics.cornerRadius,
+                ghostPulse = ghostPulse,
+                customTint = customGhostTint,
+                strokeW = strokeW
+            )
+        }
     }
 }
 
@@ -746,14 +779,18 @@ private fun DrawScope.drawCosmicCell(
     isGhost: Boolean = false,
     ghostPulse: Float = 1f,
     jellySquashY: Float = 0f,
-    jellyShearX: Float = 0f
+    jellyShearX: Float = 0f,
+    blockTexture: BlockTextureOption = BlockTextureOption.None,
+    creationOverrides: Map<String, BlockCreationOverride> = emptyMap(),
+    creationImages: Map<String, ImageBitmap> = emptyMap()
 ) {
     val palette = cellPaletteForSkin(pieceType, blockSkin)
     val px = col * cellSize
     val py = row * cellSize
 
     if (isGhost) {
-        drawGhostCell(palette, ghostStyle, px, py, cellSize, metrics, ghostPulse)
+        val gTint = overrideColorFor(creationOverrides, BlockCreationSlot.GHOST_STYLE, ghostStyle.id)
+        drawGhostCell(palette, ghostStyle, px, py, cellSize, metrics, ghostPulse, gTint)
         return
     }
 
@@ -1607,6 +1644,21 @@ private fun DrawScope.drawCosmicCell(
             )
         }
 
+        BlockSkinOption.StardustWeave,
+        BlockSkinOption.TwinFlame -> {
+            drawNewBlockSkinCell(
+                skin = blockSkin,
+                x0 = px + metrics.pad,
+                y0 = py + metrics.pad,
+                s = metrics.innerSize,
+                cornerRadius = metrics.cornerRadius,
+                baseColor = palette.body,
+                brightColor = palette.bright,
+                threeD = threeD,
+                customTint = overrideColorFor(creationOverrides, BlockCreationSlot.BLOCK_SKIN, blockSkin.id)
+            )
+        }
+
         BlockSkinOption.Classic -> {
             val x0 = px + metrics.pad
             val y0 = py + metrics.pad
@@ -1687,6 +1739,41 @@ private fun DrawScope.drawCosmicCell(
             )
         }
     }
+    // Apply custom Block of Creation image on the equipped block skin if configured
+    val skinKey = BlockCreationOverride.buildKey(BlockCreationSlot.BLOCK_SKIN, blockSkin.id)
+    val skinOverride = creationOverrides[skinKey]
+    val customSkinBmp = creationImages[skinKey]
+    val skinTint = overrideColorFor(creationOverrides, BlockCreationSlot.BLOCK_SKIN, blockSkin.id)
+    if (customSkinBmp != null && (skinOverride?.useCustomImage == true || blockSkin == BlockSkinOption.BlockOfCreation)) {
+        drawCustomScaledCellBitmap(
+            bitmap = customSkinBmp,
+            x0 = px + metrics.pad,
+            y0 = py + metrics.pad,
+            sizePx = metrics.innerSize,
+            cornerRadius = metrics.cornerRadius,
+            imageScale = skinOverride?.imageScale ?: 1f,
+            clipPathBuf = metrics.tempPath,
+            tintOverlay = skinTint
+        )
+    }
+
+    // Apply optional block texture overlay (or custom texture image)
+    val texKey = BlockCreationOverride.buildKey(BlockCreationSlot.BLOCK_TEXTURE, blockTexture.id)
+    val texOverride = creationOverrides[texKey]
+    val texTint = overrideColorFor(creationOverrides, BlockCreationSlot.BLOCK_TEXTURE, blockTexture.id)
+    drawBlockTextureOverlay(
+        texture = blockTexture,
+        x0 = px + metrics.pad,
+        y0 = py + metrics.pad,
+        s = metrics.innerSize,
+        cornerRadius = metrics.cornerRadius,
+        colIndex = col.toInt(),
+        rowIndex = row.toInt(),
+        textureTint = texTint,
+        customTexBitmap = if (texOverride?.useCustomImage == true) creationImages[texKey] else null,
+        customTexScale = texOverride?.imageScale ?: 1f,
+        clipPathBuf = metrics.tempPath
+    )
 }
 
 private fun DrawScope.drawLineClearFx(
@@ -1695,7 +1782,8 @@ private fun DrawScope.drawLineClearFx(
     clearFx: ClearFxOption,
     cellSize: Float,
     boardW: Float,
-    photoSensitivity: Boolean
+    photoSensitivity: Boolean,
+    customFxTint: Color? = null
 ) {
     if (clearedRows.isEmpty() || progress <= 0f || progress >= 1f) return
     val fade = (1f - progress).coerceIn(0f, 1f)
@@ -1907,13 +1995,29 @@ private fun DrawScope.drawLineClearFx(
                     drawArcadeGlyph(glyph, gx, gy, unit, unit, color, alpha = fade * safeMult)
                 }
             }
+            ClearFxOption.StardustCascade,
+            ClearFxOption.CrimsonEclipse,
+            ClearFxOption.ConvergenceBurst -> {
+                drawNewClearFxRow(
+                    clearFx = clearFx,
+                    yTop = yTop,
+                    yMid = yMid,
+                    cellSize = cellSize,
+                    boardW = boardW,
+                    progress = progress,
+                    fade = fade,
+                    safeMult = safeMult,
+                    customTint = customFxTint
+                )
+            }
         }
     }
 }
 
 private fun calculateGhostY(
     board: List<List<PieceType?>>,
-    piece: ActivePiece
+    piece: ActivePiece,
+    hazardCells: List<Pair<Int, Int>> = emptyList()
 ): Int {
     var ghostY = piece.y
     val matrix = piece.matrix
@@ -1936,6 +2040,10 @@ private fun calculateGhostY(
                     collides = true
                     break
                 }
+                if (ny >= 0 && hazardCells.any { it.first == nx && it.second == ny }) {
+                    collides = true
+                    break
+                }
             }
             if (collides) break
         }
@@ -1955,9 +2063,18 @@ fun CosmicBoardCanvas(
     blockSkinId: String = BlockSkinOption.Classic.id,
     ghostStyleId: String = GhostStyleOption.Classic.id,
     clearFxId: String = ClearFxOption.Classic.id,
-    lastClearedRows: List<Int> = emptyList()
+    lastClearedRows: List<Int> = emptyList(),
+    blockTextureId: String = BlockTextureOption.None.id,
+    particleStyleId: String = ParticleStyleOption.Classic.id,
+    borderStyleId: String = UiBorderOption.Classic.id,
+    hazardCells: List<Pair<Int, Int>> = emptyList(),
+    creationOverrides: Map<String, BlockCreationOverride> = emptyMap(),
+    creationImages: Map<String, ImageBitmap> = emptyMap()
 ) {
     val blockSkin = remember(blockSkinId) { BlockSkinOption.fromId(blockSkinId) }
+    val blockTexture = remember(blockTextureId) { BlockTextureOption.fromId(blockTextureId) }
+    val particleStyle = remember(particleStyleId) { ParticleStyleOption.fromId(particleStyleId) }
+    val borderOption = remember(borderStyleId) { UiBorderOption.fromId(borderStyleId) }
     val ghostStyle = remember(ghostStyleId) { GhostStyleOption.fromId(ghostStyleId) }
     val clearFx = remember(clearFxId) { ClearFxOption.fromId(clearFxId) }
 
@@ -2086,19 +2203,18 @@ fun CosmicBoardCanvas(
         }
     }
 
-    val ghostY = remember(board, currentPiece) {
-        if (currentPiece != null) calculateGhostY(board, currentPiece) else -1
+    val ghostY = remember(board, currentPiece, hazardCells) {
+        if (currentPiece != null) calculateGhostY(board, currentPiece, hazardCells) else -1
     }
 
-    val outerFrameBrush = remember {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFFA582FF), Color(0xFF5D3AC8), Color(0xFF1B0C39))
-        )
+    val (frameStops, frameAccent) = remember(borderOption, creationOverrides) {
+        boardFrameColors(borderOption, creationOverrides)
     }
-    val outerBorderBrush = remember {
-        Brush.verticalGradient(
-            listOf(Color(0xFFC7B1FF), Color(0xFF5A35C5), Color(0xFF281350))
-        )
+    val outerFrameBrush = remember(frameStops) {
+        Brush.linearGradient(colors = frameStops)
+    }
+    val outerBorderBrush = remember(frameAccent) {
+        Brush.verticalGradient(listOf(frameAccent, frameAccent.copy(alpha = 0.55f), Color(0xFF281350)))
     }
 
     Box(
@@ -2196,10 +2312,16 @@ fun CosmicBoardCanvas(
                                 photoSensitivity = photoSensitivity,
                                 blockSkin = blockSkin,
                                 jellySquashY = jSquash,
-                                jellyShearX = jShear
+                                jellyShearX = jShear,
+                                blockTexture = blockTexture,
+                                creationOverrides = creationOverrides,
+                                creationImages = creationImages
                             )
                         }
                     }
+                }
+                for ((hx, hy) in hazardCells) {
+                    drawHazardCellOverlay(hx, hy, cellSize, photoSensitivity)
                 }
                 if (frameTick < 0) Unit // anchor state read cleanly
             }
@@ -2239,7 +2361,10 @@ fun CosmicBoardCanvas(
                                             blockSkin = blockSkin,
                                             ghostStyle = ghostStyle,
                                             isGhost = true,
-                                            ghostPulse = pulse
+                                            ghostPulse = pulse,
+                                            blockTexture = blockTexture,
+                                            creationOverrides = creationOverrides,
+                                            creationImages = creationImages
                                         )
                                     }
                                 }
@@ -2271,7 +2396,10 @@ fun CosmicBoardCanvas(
                                         photoSensitivity = photoSensitivity,
                                         blockSkin = blockSkin,
                                         jellySquashY = jSquash,
-                                        jellyShearX = jShear
+                                        jellyShearX = jShear,
+                                        blockTexture = blockTexture,
+                                        creationOverrides = creationOverrides,
+                                        creationImages = creationImages
                                     )
                                 }
                             }
@@ -2280,14 +2408,31 @@ fun CosmicBoardCanvas(
                 }
 
                 if (lastClearedRows.isNotEmpty() && clearProgress.value < 1f) {
+                    val fxTint = overrideColorFor(creationOverrides, BlockCreationSlot.CLEAR_FX, clearFx.id)
+                    val pTint = overrideColorFor(creationOverrides, BlockCreationSlot.PARTICLE, particleStyle.id)
                     drawLineClearFx(
                         clearedRows = lastClearedRows,
                         progress = clearProgress.value,
                         clearFx = clearFx,
                         cellSize = cellSize,
                         boardW = cellSize * BOARD_WIDTH,
-                        photoSensitivity = photoSensitivity
+                        photoSensitivity = photoSensitivity,
+                        customFxTint = fxTint
                     )
+                    if (!photoSensitivity) {
+                        val pProgress = clearProgress.value
+                        lastClearedRows.forEach { rowIdx ->
+                            for (colIdx in 0 until BOARD_WIDTH step 2) {
+                                val burst = spawnParticleBurst(particleStyle, colIdx, rowIdx, cellSize, pTint)
+                                burst.forEach { p ->
+                                    val px = p.x + p.vx * pProgress * 0.55f
+                                    val py = p.y + p.vy * pProgress * 0.55f
+                                    val alpha = (1f - pProgress).coerceIn(0f, 1f)
+                                    drawCircle(p.color, p.radius * (0.5f + 0.5f * alpha), Offset(px, py), alpha = alpha)
+                                }
+                            }
+                        }
+                    }
                 }
                 if (frameTick < 0) Unit
             }
@@ -2302,9 +2447,13 @@ fun NextPieceCanvas(
     photoSensitivity: Boolean,
     modifier: Modifier = Modifier,
     blockSkinId: String = BlockSkinOption.Classic.id,
+    blockTextureId: String = BlockTextureOption.None.id,
+    creationOverrides: Map<String, BlockCreationOverride> = emptyMap(),
+    creationImages: Map<String, ImageBitmap> = emptyMap(),
     dimmed: Boolean = false
 ) {
     val blockSkin = remember(blockSkinId) { BlockSkinOption.fromId(blockSkinId) }
+    val blockTexture = remember(blockTextureId) { BlockTextureOption.fromId(blockTextureId) }
     val nextBounce = remember { Animatable(0f) }
     LaunchedEffect(nextPiece?.type, blockSkin, photoSensitivity) {
         if (blockSkin == BlockSkinOption.Jelly && !photoSensitivity && nextPiece != null) {
@@ -2364,7 +2513,10 @@ fun NextPieceCanvas(
                             } else 0f,
                             jellyShearX = if (blockSkin == BlockSkinOption.Jelly && !photoSensitivity) {
                                 cos(bounceVal * 12f) * bounceVal * 0.6f
-                            } else 0f
+                            } else 0f,
+                            blockTexture = blockTexture,
+                            creationOverrides = creationOverrides,
+                            creationImages = creationImages
                         )
                     }
                 }
@@ -2552,6 +2704,21 @@ fun ClearFxPreviewSwatch(
                     val gy = yMid - unit * 2.5f
                     drawArcadeGlyph(glyphs[i], gx, gy, unit, unit, cols[i], alpha = a)
                 }
+            }
+            ClearFxOption.StardustCascade,
+            ClearFxOption.CrimsonEclipse,
+            ClearFxOption.ConvergenceBurst -> {
+                drawNewClearFxRow(
+                    clearFx = clearFx,
+                    yTop = yTop,
+                    yMid = yMid,
+                    cellSize = cellSize,
+                    boardW = size.width,
+                    progress = 0.45f,
+                    fade = 0.9f,
+                    safeMult = if (photoSensitivity) 0.55f else 1f,
+                    customTint = null
+                )
             }
         }
     }

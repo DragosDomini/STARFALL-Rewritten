@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.media.SoundPool
 import com.example.R
 import com.example.model.BlockSfxPackOption
+import com.example.model.BossId
 import com.example.model.GameplayMusicTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,12 +18,14 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 enum class MusicMode {
     NONE,
     MENU,
     SHOP,
     EVIL_SHOP,
+    COMBINED_SHOP,
     GAMEPLAY
 }
 
@@ -121,6 +124,8 @@ class StarfallAudioEngine(private val context: Context) {
     private var currentMusicMode: MusicMode = MusicMode.NONE
     private var selectedGameplayTrack: GameplayMusicTrack = GameplayMusicTrack.Auto
     private var selectedBlockSfxPack: BlockSfxPackOption = BlockSfxPackOption.Classic
+    private var activeBossId: BossId? = null
+    private var activeBossPhase: Int = 1
     private var ownedGameplayTracks: List<GameplayMusicTrack> = listOf(GameplayMusicTrack.Classic)
     private var gameplayAutoIndex: Int = 0
     private val _previewingTrackId = MutableStateFlow<String?>(null)
@@ -132,7 +137,11 @@ class StarfallAudioEngine(private val context: Context) {
     private val musicExecutor: ExecutorService = Executors.newSingleThreadExecutor(
         ThreadFactory { r -> Thread(r, "starfall-music").apply { isDaemon = true } }
     )
-    private val sfxExecutor: ExecutorService = Executors.newCachedThreadPool(
+    private val duckExecutor: ExecutorService = Executors.newSingleThreadExecutor(
+        ThreadFactory { r -> Thread(r, "starfall-duck").apply { isDaemon = true } }
+    )
+    private val sfxExecutor: ExecutorService = Executors.newFixedThreadPool(
+        2,
         ThreadFactory { r -> Thread(r, "starfall-audio-worker").apply { isDaemon = true } }
     )
 
@@ -147,6 +156,8 @@ class StarfallAudioEngine(private val context: Context) {
     private var sfxVolume = 0.32f
     @Volatile
     private var musicDuckFactor = 1f
+    @Volatile
+    private var lastAppliedMusicVol = -1f
     private val duckGen = AtomicInteger(0)
     private var shouldPlayMusic = false
 
@@ -161,8 +172,12 @@ class StarfallAudioEngine(private val context: Context) {
             .setAudioAttributes(attrs)
             .build()
 
+        // Skip large voice WAVs in SoundPool — they are decoded and played via AudioTrack
+        // to avoid exhausting AudioFlinger shared memory and Binder IPC buffers at startup.
         SfxType.entries.forEach { sfx ->
-            soundIds[sfx] = soundPool.load(context, sfx.resId, 1)
+            if (!sfx.name.startsWith("VOICE_") && !sfx.name.startsWith("EVIL_RIDDLE_")) {
+                soundIds[sfx] = soundPool.load(context, sfx.resId, 1)
+            }
         }
 
         prepareReversedPause()
@@ -175,21 +190,36 @@ class StarfallAudioEngine(private val context: Context) {
         musicVolumePercent: Int,
         sfxVolumePercent: Int
     ) {
+        val newMusicVol = (musicVolumePercent / 100f).coerceIn(0f, 1f)
+        val newSfxVol = (sfxVolumePercent / 100f).coerceIn(0f, 1f)
+        val changed = this.musicEnabled != musicEnabled ||
+            this.sfxEnabled != sfxEnabled ||
+            this.muted != muted ||
+            kotlin.math.abs(this.musicVolume - newMusicVol) > 0.001f ||
+            kotlin.math.abs(this.sfxVolume - newSfxVol) > 0.001f
+        if (!changed) return
+
+        val wasPlayable = this.musicEnabled && !this.muted
         this.musicEnabled = musicEnabled
         this.sfxEnabled = sfxEnabled
         this.muted = muted
-        this.musicVolume = (musicVolumePercent / 100f).coerceIn(0f, 1f)
-        this.sfxVolume = (sfxVolumePercent / 100f).coerceIn(0f, 1f)
+        this.musicVolume = newMusicVol
+        this.sfxVolume = newSfxVol
 
         synchronized(musicLock) {
             val effectiveMusicVol = (musicVolume * musicDuckFactor).coerceIn(0f, 1f)
-            runCatching { musicPlayer?.setVolume(effectiveMusicVol, effectiveMusicVol) }
+            if (musicPlayer != null && kotlin.math.abs(effectiveMusicVol - lastAppliedMusicVol) > 0.005f) {
+                runCatching {
+                    musicPlayer?.setVolume(effectiveMusicVol, effectiveMusicVol)
+                    lastAppliedMusicVol = effectiveMusicVol
+                }
+            }
             runCatching { gameEndPlayer?.setVolume(musicVolume, musicVolume) }
         }
 
         if (!musicEnabled || muted) {
             pauseMusic()
-        } else if (shouldPlayMusic && currentMusicMode != MusicMode.NONE) {
+        } else if (!wasPlayable && shouldPlayMusic && currentMusicMode != MusicMode.NONE) {
             startMusicInternal(forceResId = null)
         }
     }
@@ -309,10 +339,9 @@ class StarfallAudioEngine(private val context: Context) {
         val windowFrames: Int
     )
 
-    private val voiceCache = java.util.concurrent.ConcurrentHashMap<SfxType, DecodedVoice>()
+    private val voiceCache = java.util.concurrent.ConcurrentHashMap<String, DecodedVoice>()
     private val voiceGeneration = java.util.concurrent.atomic.AtomicInteger(0)
-    @Volatile
-    private var activeVoiceTrack: AudioTrack? = null
+    private val activeVoiceTrack = AtomicReference<AudioTrack?>(null)
 
     private val _voiceAmplitude = kotlinx.coroutines.flow.MutableStateFlow(0f)
     val voiceAmplitude: kotlinx.coroutines.flow.StateFlow<Float> = _voiceAmplitude
@@ -328,42 +357,50 @@ class StarfallAudioEngine(private val context: Context) {
 
     fun stopShopkeeperVoice() {
         voiceGeneration.incrementAndGet()
-        val prev = activeVoiceTrack
-        activeVoiceTrack = null
+        val prev = activeVoiceTrack.getAndSet(null)
         if (prev != null) {
             runCatching { prev.pause() }
             runCatching { prev.flush() }
             runCatching { prev.stop() }
             runCatching { prev.release() }
         }
+        val wasPlaying = _isVoicePlaying.value || _isEvilVoicePlaying.value
         _voiceAmplitude.value = 0f
         _isVoicePlaying.value = false
         _evilVoiceAmplitude.value = 0f
         _isEvilVoicePlaying.value = false
-        setMusicDucked(false)
+        if (wasPlaying || musicDuckFactor < 0.99f) {
+            setMusicDucked(false)
+        }
     }
 
     fun stopEvilVoice() {
         stopShopkeeperVoice()
     }
 
-    private fun setMusicDucked(ducked: Boolean) {
-        val targetDuck = if (ducked) 0.16f else 1f
+    private fun setMusicDucked(ducked: Boolean, duckLevel: Float = 0.16f) {
+        val targetDuck = if (ducked) duckLevel.coerceIn(0.05f, 1f) else 1f
         val startDuck = musicDuckFactor
         if (kotlin.math.abs(targetDuck - startDuck) < 0.01f) return
         val gen = duckGen.incrementAndGet()
         runCatching {
-            sfxExecutor.execute {
-                val steps = if (ducked) 6 else 10
-                val sleepMs = if (ducked) 18L else 24L
+            duckExecutor.execute {
+                val steps = if (ducked) 4 else 6
+                val sleepMs = if (ducked) 20L else 28L
                 for (i in 1..steps) {
                     if (duckGen.get() != gen) return@execute
                     val t = i.toFloat() / steps
                     val factor = startDuck + (targetDuck - startDuck) * t
                     musicDuckFactor = factor
                     synchronized(musicLock) {
+                        val mp = musicPlayer ?: return@synchronized
                         val eff = (musicVolume * factor).coerceIn(0f, 1f)
-                        runCatching { musicPlayer?.setVolume(eff, eff) }
+                        if (kotlin.math.abs(eff - lastAppliedMusicVol) > 0.005f) {
+                            runCatching {
+                                mp.setVolume(eff, eff)
+                                lastAppliedMusicVol = eff
+                            }
+                        }
                     }
                     runCatching { Thread.sleep(sleepMs) }
                 }
@@ -371,8 +408,9 @@ class StarfallAudioEngine(private val context: Context) {
         }
     }
 
-    private fun decodeVoiceWav(type: SfxType): DecodedVoice? {
-        voiceCache[type]?.let { return it }
+    private fun decodeVoiceWav(type: SfxType, isEvil: Boolean): DecodedVoice? {
+        val cacheKey = "${type.name}_$isEvil"
+        voiceCache[cacheKey]?.let { return it }
         return runCatching {
             val bytes = context.resources.openRawResource(type.resId).use { it.readBytes() }
             if (bytes.size < 44) return null
@@ -405,9 +443,9 @@ class StarfallAudioEngine(private val context: Context) {
                 .get(samples)
 
             val totalFrames = sampleCount / channels
-            
-            // Cut out background noise and distort voice to protect identity
-            processVoiceSamples(samples, channels, sampleRate)
+
+            // Cut out background noise and enhance DragosDomini's voice presence
+            processVoiceSamples(samples, channels, sampleRate, isEvil)
 
             val windowFrames = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms RMS windows for ultra-precise lipsync
             val numWindows = ((totalFrames + windowFrames - 1) / windowFrames).coerceAtLeast(1)
@@ -432,13 +470,16 @@ class StarfallAudioEngine(private val context: Context) {
             }
 
             // Normalize with a noise gate so silent gaps cleanly close the mouth
+            val gateFloor = if (isEvil) 0.07f else 0.11f
+            val gateRange = 1f - gateFloor
             val envelope = FloatArray(numWindows) { i ->
                 val norm = (rawRms[i] / peakRms).coerceIn(0f, 1f)
-                if (norm < 0.11f) {
+                if (norm < gateFloor) {
                     0f
                 } else {
-                    val gated = ((norm - 0.11f) / 0.89f).coerceIn(0f, 1f)
-                    kotlin.math.sqrt(gated).coerceIn(0f, 1f)
+                    val gated = ((norm - gateFloor) / gateRange).coerceIn(0f, 1f)
+                    val shaped = kotlin.math.sqrt(gated).coerceIn(0f, 1f)
+                    if (isEvil) (shaped * 1.15f).coerceIn(0f, 1f) else shaped
                 }
             }
 
@@ -448,13 +489,19 @@ class StarfallAudioEngine(private val context: Context) {
                 channels = channels,
                 envelope = envelope,
                 windowFrames = windowFrames
-            ).also { voiceCache[type] = it }
+            ).also { voiceCache[cacheKey] = it }
         }.getOrNull()
     }
 
-    private fun processVoiceSamples(samples: ShortArray, channels: Int, sampleRate: Int) {
+    private fun processVoiceSamples(
+        samples: ShortArray,
+        channels: Int,
+        sampleRate: Int,
+        isEvil: Boolean
+    ) {
         val totalFrames = samples.size / channels
-        val windowSize = sampleRate / 50 // 20ms window
+        val windowSize = (sampleRate / 50).coerceAtLeast(1) // 20ms window
+        val gateThreshold = if (isEvil) 160.0 else 400.0
         for (f in 0 until totalFrames) {
             val wStart = maxOf(0, f - windowSize / 2)
             val wEnd = minOf(totalFrames, f + windowSize / 2)
@@ -466,10 +513,40 @@ class StarfallAudioEngine(private val context: Context) {
                 count++
             }
             val rms = if (count > 0) kotlin.math.sqrt(sumSq / count) else 0.0
-            if (rms < 400.0) {
+            if (rms < gateThreshold) {
                 for (c in 0 until channels) {
                     samples[f * channels + c] = 0
                 }
+            }
+        }
+
+        if (!isEvil || samples.isEmpty()) return
+
+        // Peak-normalize DragosDomini so his voice punches through the Dark Vault music
+        var maxAbs = 1
+        for (s in samples) {
+            val absVal = kotlin.math.abs(s.toInt())
+            if (absVal > maxAbs) maxAbs = absVal
+        }
+        val normGain = (28500f / maxAbs.toFloat()).coerceIn(1.0f, 3.2f)
+
+        // Apply warm low-pass weight, subtle shadow slapback echo, and soft-clip saturation
+        val dry = FloatArray(samples.size) { samples[it].toFloat() * normGain }
+        val delayFrames = (sampleRate * 0.052f).toInt().coerceAtLeast(1)
+        val delaySamples = delayFrames * channels
+        val lpPrev = FloatArray(channels)
+
+        for (f in 0 until totalFrames) {
+            for (c in 0 until channels) {
+                val idx = f * channels + c
+                val x = dry[idx]
+                // Gentle low-pass shelf blend for darker chest resonance
+                lpPrev[c] += 0.36f * (x - lpPrev[c])
+                val weighted = x * 0.72f + lpPrev[c] * 0.28f
+                val echo = if (idx >= delaySamples) dry[idx - delaySamples] * 0.24f else 0f
+                val scaled = ((weighted + echo) / 32768f) * 1.18f
+                val saturated = kotlin.math.tanh(scaled.toDouble()).toFloat() * 32767f
+                samples[idx] = saturated.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
         }
     }
@@ -477,6 +554,7 @@ class StarfallAudioEngine(private val context: Context) {
     fun playShopkeeperVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
         playVoiceInternal(
             type = type,
+            isEvil = false,
             ampFlow = _voiceAmplitude,
             playingFlow = _isVoicePlaying,
             onFinished = onFinished
@@ -486,6 +564,7 @@ class StarfallAudioEngine(private val context: Context) {
     fun playEvilVoice(type: SfxType, onFinished: (() -> Unit)? = null) {
         playVoiceInternal(
             type = type,
+            isEvil = true,
             ampFlow = _evilVoiceAmplitude,
             playingFlow = _isEvilVoicePlaying,
             onFinished = onFinished
@@ -494,6 +573,7 @@ class StarfallAudioEngine(private val context: Context) {
 
     private fun playVoiceInternal(
         type: SfxType,
+        isEvil: Boolean,
         ampFlow: kotlinx.coroutines.flow.MutableStateFlow<Float>,
         playingFlow: kotlinx.coroutines.flow.MutableStateFlow<Boolean>,
         onFinished: (() -> Unit)?
@@ -505,18 +585,29 @@ class StarfallAudioEngine(private val context: Context) {
         }
 
         val myGen = voiceGeneration.get()
-        // Boost shopkeeper voice clarity relative to SFX slider so speech always cuts above music
-        val vol = (sfxVolume * 1.75f).coerceIn(0.40f, 1f)
+        // Duck music while speaking; DragosDomini ducks music deeper and plays louder so he stands out clearly
+        setMusicDucked(ducked = true, duckLevel = if (isEvil) 0.08f else 0.18f)
+        val vol = if (isEvil) {
+            (sfxVolume * 2.15f).coerceIn(0.70f, 1f)
+        } else {
+            (sfxVolume * 1.75f).coerceIn(0.40f, 1f)
+        }
 
         runCatching {
             sfxExecutor.execute {
                 var track: AudioTrack? = null
+                var registered = false
                 try {
-                    val voice = decodeVoiceWav(type) ?: return@execute
+                    val voice = decodeVoiceWav(type, isEvil) ?: return@execute
                     if (voiceGeneration.get() != myGen) return@execute
 
                     val totalFrames = voice.samples.size / voice.channels
-                    val effectiveSampleRate = voice.sampleRate
+                    // Drop DragosDomini's pitch by ~1.5 semitones for a noticeably deeper shadow voice
+                    val effectiveSampleRate = if (isEvil) {
+                        (voice.sampleRate * 0.91f).toInt().coerceAtLeast(8000)
+                    } else {
+                        voice.sampleRate
+                    }
                     val channelConfig = if (voice.channels >= 2) {
                         AudioFormat.CHANNEL_OUT_STEREO
                     } else {
@@ -546,7 +637,9 @@ class StarfallAudioEngine(private val context: Context) {
                     if (written <= 0 || voiceGeneration.get() != myGen) return@execute
 
                     track.setVolume(vol)
-                    activeVoiceTrack = track
+                    activeVoiceTrack.set(track)
+                    registered = true
+                    if (voiceGeneration.get() != myGen) return@execute
                     playingFlow.value = true
                     ampFlow.value = 0f
                     val startMs = System.currentTimeMillis()
@@ -568,16 +661,15 @@ class StarfallAudioEngine(private val context: Context) {
                             .coerceIn(0, voice.envelope.lastIndex)
                         ampFlow.value = voice.envelope[envIdx]
 
-                        Thread.sleep(20L)
+                        Thread.sleep(24L)
                     }
                 } catch (_: Throwable) {
                     // Keep playback safe across device audio quirks
                 } finally {
                     if (track != null) {
-                        runCatching { track.stop() }
-                        runCatching { track.release() }
-                        if (activeVoiceTrack === track) {
-                            activeVoiceTrack = null
+                        if (!registered || activeVoiceTrack.compareAndSet(track, null)) {
+                            runCatching { track.stop() }
+                            runCatching { track.release() }
                         }
                     }
                     if (voiceGeneration.get() == myGen) {
@@ -671,6 +763,15 @@ class StarfallAudioEngine(private val context: Context) {
         startMusicInternal(forceResId = trackResId(track))
     }
 
+    fun setBossMusicContext(bossId: BossId?, phase: Int = 1) {
+        val changed = bossId != activeBossId || phase != activeBossPhase
+        activeBossId = bossId
+        activeBossPhase = phase
+        if (changed && _previewingTrackId.value == null && currentMusicMode == MusicMode.GAMEPLAY && shouldPlayMusic && musicEnabled && !muted) {
+            startMusicInternal(forceResId = resolveMusicResId(MusicMode.GAMEPLAY))
+        }
+    }
+
     fun stopMusicPreview() {
         val wasPreviewing = _previewingTrackId.value != null
         _previewingTrackId.value = null
@@ -678,6 +779,7 @@ class StarfallAudioEngine(private val context: Context) {
             when (currentMusicMode) {
                 MusicMode.SHOP -> startMusicInternal(forceResId = R.raw.music_shop)
                 MusicMode.EVIL_SHOP -> startMusicInternal(forceResId = R.raw.music_evil_shop)
+                MusicMode.COMBINED_SHOP -> startMusicInternal(forceResId = R.raw.music_gameplay_zenith)
                 else -> Unit
             }
         }
@@ -686,7 +788,7 @@ class StarfallAudioEngine(private val context: Context) {
     fun setMusicMode(mode: MusicMode) {
         val modeChanged = mode != currentMusicMode
         currentMusicMode = mode
-        if (mode != MusicMode.SHOP && mode != MusicMode.EVIL_SHOP) {
+        if (mode != MusicMode.SHOP && mode != MusicMode.EVIL_SHOP && mode != MusicMode.COMBINED_SHOP) {
             _previewingTrackId.value = null
         }
 
@@ -704,7 +806,7 @@ class StarfallAudioEngine(private val context: Context) {
             return
         }
 
-        val targetRes = if ((mode == MusicMode.SHOP || mode == MusicMode.EVIL_SHOP) && _previewingTrackId.value != null) {
+        val targetRes = if ((mode == MusicMode.SHOP || mode == MusicMode.EVIL_SHOP || mode == MusicMode.COMBINED_SHOP) && _previewingTrackId.value != null) {
             trackResId(GameplayMusicTrack.fromId(_previewingTrackId.value!!))
         } else {
             resolveMusicResId(mode)
@@ -743,11 +845,27 @@ class StarfallAudioEngine(private val context: Context) {
         GameplayMusicTrack.Glitched -> R.raw.music_gameplay_glitched
     }
 
+    private fun resolveBossMusicResId(boss: BossId, phase: Int): Int = when (boss) {
+        BossId.DEVOURER -> R.raw.music_evil_obsidian_fugue
+        BossId.ARCHITECT -> R.raw.music_evil_void_protocol
+        BossId.WARDEN -> R.raw.music_evil_crimson_pulse
+        BossId.CORRUPTOR -> R.raw.music_gameplay_glitched
+        BossId.TIMEKEEPER -> R.raw.music_gameplay_hyperdrive
+        BossId.CONVERGENCE -> when {
+            phase >= 4 -> R.raw.music_evil_tetris_99
+            phase == 3 -> R.raw.music_evil_crimson_pulse
+            phase == 2 -> R.raw.music_evil_void_protocol
+            else -> R.raw.music_evil_obsidian_fugue
+        }
+    }
+
     private fun resolveMusicResId(mode: MusicMode): Int = when (mode) {
         MusicMode.MENU -> R.raw.music_menu
         MusicMode.SHOP -> R.raw.music_shop
         MusicMode.EVIL_SHOP -> R.raw.music_evil_shop
-        MusicMode.GAMEPLAY -> trackResId(selectedGameplayTrack)
+        MusicMode.COMBINED_SHOP -> R.raw.music_gameplay_zenith
+        MusicMode.GAMEPLAY -> activeBossId?.let { resolveBossMusicResId(it, activeBossPhase) }
+            ?: trackResId(selectedGameplayTrack)
         MusicMode.NONE -> R.raw.music_menu
     }
 
@@ -798,7 +916,10 @@ class StarfallAudioEngine(private val context: Context) {
             if (existing != null && currentMusicResId == targetRes) {
                 runCatching {
                     val eff = (musicVolume * musicDuckFactor).coerceIn(0f, 1f)
-                    existing.setVolume(eff, eff)
+                    if (kotlin.math.abs(eff - lastAppliedMusicVol) > 0.005f) {
+                        existing.setVolume(eff, eff)
+                        lastAppliedMusicVol = eff
+                    }
                     if (!existing.isPlaying) {
                         existing.start()
                     }
@@ -867,21 +988,23 @@ class StarfallAudioEngine(private val context: Context) {
                 }
                 musicPlayer = newPlayer
                 currentMusicResId = targetRes
+                lastAppliedMusicVol = 0f
             }
 
             // Brief smooth fade in (180ms)
-            val inSteps = 9
+            val inSteps = 6
             for (i in 1..inSteps) {
                 if (musicTransitionGen.get() != gen) return@execute
                 val v = ((i.toFloat() / inSteps) * musicVolume * musicDuckFactor).coerceIn(0f, 1f)
                 synchronized(musicLock) {
                     runCatching {
-                        if (musicPlayer === newPlayer) {
+                        if (musicPlayer === newPlayer && kotlin.math.abs(v - lastAppliedMusicVol) > 0.005f) {
                             newPlayer.setVolume(v, v)
+                            lastAppliedMusicVol = v
                         }
                     }
                 }
-                Thread.sleep(20L)
+                Thread.sleep(24L)
             }
             }
         }
@@ -938,14 +1061,17 @@ class StarfallAudioEngine(private val context: Context) {
 
     fun release() {
         musicTransitionGen.incrementAndGet()
+        duckGen.incrementAndGet()
         stopShopkeeperVoice()
         runCatching { musicExecutor.shutdownNow() }
+        runCatching { duckExecutor.shutdownNow() }
         runCatching { sfxExecutor.shutdownNow() }
         runCatching { soundPool.release() }
         synchronized(musicLock) {
             runCatching { musicPlayer?.release() }
             musicPlayer = null
             currentMusicResId = null
+            lastAppliedMusicVol = -1f
         }
         runCatching { gameEndPlayer?.release() }
         gameEndPlayer = null
