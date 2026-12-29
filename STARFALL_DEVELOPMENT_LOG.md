@@ -68,3 +68,46 @@ Running `compile_applet` (`:app:compileDebugKotlin`) fails with:
 - `app/src/main/java/com/example/ui/theme/Color.kt` and/or `app/src/main/java/com/example/ui/screens/EvilShopScreen.kt` (if centralizing `QuantumCyan` / `QuantumCrimson` into `ui/theme/Color.kt`, or switching to `PieceCyan`)
 - `app/src/main/java/com/example/viewmodel/StarfallViewModel.kt` (remove duplicate import; verify studio/game/story hooks)
 - `app/src/test/java/com/example/SaveCodecAndSyncTest.kt`, `GameplayAndBossTest.kt`, `CatalogCollectionsAndDialogueTest.kt` (re-verify green test suite)
+
+---
+
+## Fix-It / Compilation & Runtime Stability Repair
+
+- **Work Completed:**
+  - Fixed the compilation error in `CreationStudioDialog.kt` by importing `QuantumCyan` from `com.example.ui.screens`.
+  - Removed the duplicate `isItemOwnedForCreation` import in `StarfallViewModel.kt`.
+  - Coalesced/debounced rapid volume-slider DataStore writes (`persistDebounceMs = 150L`) in `StarfallViewModel.kt` and added an immediate flush check in `onAppPaused()` so slider drags do not flood disk/IPC writes.
+  - Moved the 54 `SoundPool.load(...)` calls out of `StarfallAudioEngine.init` on the main thread onto `sfxExecutor` backed by `ConcurrentHashMap` and a `released` guard, preventing a startup burst of synchronous `AudioFlinger`/Binder transactions on the UI thread.
+- **Files Modified:**
+  - `app/src/main/java/com/example/ui/components/CreationStudioDialog.kt`
+  - `app/src/main/java/com/example/viewmodel/StarfallViewModel.kt`
+  - `app/src/main/java/com/example/audio/StarfallAudioEngine.kt`
+- **Verification & Actual Results:**
+  - `compile_applet`: **PASSED** (`Build succeeded - the applet is compiled`).
+  - `./gradlew :app:testDebugUnitTest`: **PASSED** (`BUILD SUCCESSFUL`, 11/11 tests passing across `CatalogCollectionsAndDialogueTest` [5], `GameplayAndBossTest` [3], and `SaveCodecAndSyncTest` [3]).
+- **Note on Emulator Logcat Error (`IPCThreadState: error: -28 (No space left on device)`):**
+  - Moving `SoundPool` loading off the main thread and debouncing DataStore writes removes app-side startup/UI IPC bursts; however, `error: -28` (`ENOSPC`) with 424-byte transactions every ~5 seconds on `BR_FAILED_REPLY` can also occur if the streaming emulator's virtual storage or system Binder buffer was previously exhausted and needs a clean redeploy/restart of the newly built APK.
+
+---
+
+## Phase 02 — Compilation Repair: Core Foundations
+
+- **Git Comparison Limitation:** `.git` is unavailable in this workspace container (`fatal: not a git repository`), so commit `ca291e8462b7916a49a44e13b82b6029ddb9e284` vs `44279f1455769b909c39b1b4ff28a2097f48c131` could not be diffed directly via Git. All domain types were audited against on-disk declarations and actual call sites.
+- **Work Completed:**
+  - Verified all requested Phase 02 core declarations exist with compatible signatures and zero duplicate definitions:
+    - `PlayCategory`, `BossId`, `BossSessionState`, `StoryLevelDef` (`app/src/main/java/com/example/model/StoryAndBossModels.kt`)
+    - `BlockCreationSlot`, `BlockCreationOverride`, `PlayerModelConfig`, `LoadoutSnapshot`, `HexColorUtils`, `SaveData.isItemOwnedForCreation` (`app/src/main/java/com/example/model/CustomizationModels.kt`)
+    - `CatalogCompletion` (`app/src/main/java/com/example/model/CatalogCompletion.kt`)
+    - `PurchaseOutcome` (`app/src/main/java/com/example/viewmodel/LoadoutAndShopReducer.kt`, imported consistently across `StarfallViewModel` and tests)
+    - `StarfallModels.kt` (`GameMode`, `PieceType`, `ActivePiece`, `HighScoreEntry`, `AchievementDef`, `STARFALL_ACHIEVEMENTS`, `SaveData`, `GameSessionState`, `ShopkeeperReaction`, `ShopkeeperAction`, `DialogueState`, `StarfallRoute`) and `CatalogModels.kt` / `LoreModels.kt`.
+  - Audited call sites across `SaveCodec.kt`, `LoadoutAndShopReducer.kt`, `BossEngine.kt`, `StarfallViewModel.kt`, `PlayerModelCanvas.kt`, `CosmicBoardEffects.kt`, `InventoryScreen.kt`, and `StoryCharacterCreatorScreen.kt` (all 34 `STARFALL_CHARACTER_ITEMS` IDs match `PlayerModelCanvas.kt` branches).
+  - Hardened `SaveCodec.migrateJsonToSaveData` so `preCollectionSnapshot.musicTrack` validates against `GameplayMusicTrack.validIds` and `ownedMusicTracks` (defaulting to `Auto` when invalid/unowned), matching top-level `SaveData.musicTrack`.
+  - Fixed `SaveCodecAndSyncTest.kt` to round-trip a valid owned head gear ID (`head_crown`) instead of nonexistent `head_helm` and added snapshot `musicTrack` validation tests.
+  - Created `CoreModelsAndContractsTest.kt` covering all Phase 02 core models and contracts (7 pure JVM unit tests).
+- **Files Modified / Created:**
+  - `app/src/main/java/com/example/data/SaveCodec.kt` (modified)
+  - `app/src/test/java/com/example/SaveCodecAndSyncTest.kt` (modified)
+  - `app/src/test/java/com/example/CoreModelsAndContractsTest.kt` (created)
+  - `STARFALL_DEVELOPMENT_LOG.md` (updated)
+- **Verification & Actual Results:**
+  - `./gradlew :app:testDebugUnitTest`: **PASSED** (`BUILD SUCCESSFUL`, 19/19 tests passing: `CoreModelsAndContractsTest` [7], `CatalogCollectionsAndDialogueTest` [5], `GameplayAndBossTest` [3], `SaveCodecAndSyncTest` [4]).

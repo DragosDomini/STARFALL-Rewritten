@@ -117,7 +117,9 @@ enum class SfxType(val resId: Int) {
 
 class StarfallAudioEngine(private val context: Context) {
     private val soundPool: SoundPool
-    private val soundIds = mutableMapOf<SfxType, Int>()
+    private val soundIds = java.util.concurrent.ConcurrentHashMap<SfxType, Int>()
+    @Volatile
+    private var released = false
     private var musicPlayer: MediaPlayer? = null
     private var gameEndPlayer: MediaPlayer? = null
     private var currentMusicResId: Int? = null
@@ -172,15 +174,43 @@ class StarfallAudioEngine(private val context: Context) {
             .setAudioAttributes(attrs)
             .build()
 
-        // Skip large voice WAVs in SoundPool — they are decoded and played via AudioTrack
-        // to avoid exhausting AudioFlinger shared memory and Binder IPC buffers at startup.
-        SfxType.entries.forEach { sfx ->
-            if (!sfx.name.startsWith("VOICE_") && !sfx.name.startsWith("EVIL_RIDDLE_")) {
-                soundIds[sfx] = soundPool.load(context, sfx.resId, 1)
+        preloadSoundPoolAsync()
+        prepareReversedPause()
+    }
+
+    private fun preloadSoundPoolAsync() {
+        val prioritySfx = listOf(
+            SfxType.MENU,
+            SfxType.PAUSE,
+            SfxType.DIALOGUE,
+            SfxType.MOVE,
+            SfxType.ROTATE,
+            SfxType.DROP,
+            SfxType.LINE_CLEAR,
+            SfxType.GAME_OVER,
+            SfxType.ACHIEVEMENT_UNLOCK,
+            SfxType.EVIL_TAP,
+            SfxType.EVIL_BUY,
+            SfxType.VAULT_REVEAL,
+            SfxType.GLITCH_EASTER_EGG
+        )
+        val prioritySet = prioritySfx.toSet()
+        runCatching {
+            sfxExecutor.execute {
+                for (sfx in prioritySfx) {
+                    if (released) return@execute
+                    runCatching { soundIds[sfx] = soundPool.load(context, sfx.resId, 1) }
+                }
+                // Skip large voice WAVs in SoundPool — they are decoded and played via AudioTrack
+                // to avoid exhausting AudioFlinger shared memory and Binder IPC buffers at startup.
+                for (sfx in SfxType.entries) {
+                    if (released) return@execute
+                    if (sfx !in prioritySet && !sfx.name.startsWith("VOICE_") && !sfx.name.startsWith("EVIL_RIDDLE_")) {
+                        runCatching { soundIds[sfx] = soundPool.load(context, sfx.resId, 1) }
+                    }
+                }
             }
         }
-
-        prepareReversedPause()
     }
 
     fun updateSettings(
@@ -1060,6 +1090,7 @@ class StarfallAudioEngine(private val context: Context) {
     }
 
     fun release() {
+        released = true
         musicTransitionGen.incrementAndGet()
         duckGen.incrementAndGet()
         stopShopkeeperVoice()

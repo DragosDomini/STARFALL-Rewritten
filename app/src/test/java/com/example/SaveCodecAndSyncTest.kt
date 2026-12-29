@@ -100,8 +100,9 @@ class SaveCodecAndSyncTest {
             theme = StarfallThemeOption.DarkNova.id,
             ownedBlockTextures = listOf(BlockTextureOption.None.id, BlockTextureOption.NebulaDust.id),
             blockTexture = BlockTextureOption.NebulaDust.id,
+            ownedCharacterItems = SaveData().ownedCharacterItems + "head_crown",
             playerModel = PlayerModelConfig(
-                headId = "head_helm",
+                headId = "head_crown",
                 primaryColorHex = "#33CCFF",
                 accentColorHex = "#FF4488"
             ),
@@ -137,6 +138,7 @@ class SaveCodecAndSyncTest {
         assertEquals(listOf(BossId.DEVOURER.id, BossId.WARDEN.id, BossId.TIMEKEEPER.id), decodedFile.defeatedBossIds)
         assertEquals("S", decodedFile.bossRushBestRank)
         assertTrue(decodedFile.brothersReconciled)
+        assertEquals("head_crown", decodedFile.playerModel.headId)
         assertEquals("#33CCFF", decodedFile.playerModel.primaryColorHex)
         assertEquals("#FF9933", decodedFile.creationOverrides[texKey]?.customColorHex)
         assertEquals(1.4f, decodedFile.creationOverrides[texKey]?.imageScale ?: 0f, 0.01f)
@@ -168,5 +170,30 @@ class SaveCodecAndSyncTest {
             CustomImageStore.fileNameFor(BlockCreationSlot.BLOCK_TEXTURE, BlockTextureOption.NebulaDust.id)
         )
         assertNull(CustomImageStore.loadAll(app, emptyMap())["missing"])
+    }
+
+    @Test
+    fun migrateJsonToSaveData_fallsBackInvalidOrUnownedSnapshotMusicTrackToAuto() {
+        val invalidSnapshotJson = JSONObject().apply {
+            put("preCollectionSnapshot", JSONObject().apply {
+                put("musicTrack", "unowned_or_invalid_track")
+            })
+        }
+        val migratedInvalid = SaveCodec.migrateJsonToSaveData(invalidSnapshotJson, SaveData())
+        assertEquals(
+            com.example.model.GameplayMusicTrack.Auto.id,
+            migratedInvalid.preCollectionSnapshot?.musicTrack
+        )
+
+        val unownedValidSnapshotJson = JSONObject().apply {
+            put("preCollectionSnapshot", JSONObject().apply {
+                put("musicTrack", com.example.model.GameplayMusicTrack.NeonOrbit.id)
+            })
+        }
+        val migratedUnowned = SaveCodec.migrateJsonToSaveData(unownedValidSnapshotJson, SaveData())
+        assertEquals(
+            com.example.model.GameplayMusicTrack.Auto.id,
+            migratedUnowned.preCollectionSnapshot?.musicTrack
+        )
     }
 }

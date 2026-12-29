@@ -69,6 +69,7 @@ import com.example.model.SaveData
 import com.example.model.StarfallThemeOption
 import com.example.model.UiBorderOption
 import com.example.model.UiButtonOption
+import com.example.ui.screens.QuantumCyan
 import com.example.ui.theme.CosmicMuted
 import com.example.ui.theme.CosmicText
 import com.example.ui.theme.JetBrainsMonoFontFamily

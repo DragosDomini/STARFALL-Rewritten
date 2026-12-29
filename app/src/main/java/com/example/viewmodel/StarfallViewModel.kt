@@ -55,7 +55,6 @@ import com.example.model.StoryLevelDef
 import com.example.model.UiBorderOption
 import com.example.model.UiButtonOption
 import com.example.model.isItemOwnedForCreation
-import com.example.model.isItemOwnedForCreation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -130,6 +129,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     private var dialogueJob: Job? = null
     private var evilDialogueJob: Job? = null
     private var combinedDialogueJob: Job? = null
+    private var persistJob: Job? = null
 
     private var reactionCounter = 0
     private var evilReactionCounter = 0
@@ -217,7 +217,19 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    private fun updateAndPersist(markModified: Boolean = true, transform: (SaveData) -> SaveData) {
+    private fun schedulePersist(snapshot: SaveData, debounceMs: Long = 0L) {
+        persistJob?.cancel()
+        persistJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            repository.persist(snapshot)
+        }
+    }
+
+    private fun updateAndPersist(
+        markModified: Boolean = true,
+        persistDebounceMs: Long = 0L,
+        transform: (SaveData) -> SaveData
+    ) {
         val prev = _saveState.value
         val raw = transform(prev)
         val updated = if (markModified) {
@@ -240,9 +252,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
         if (audioChanged) {
             syncAudioSettings(updated)
         }
-        viewModelScope.launch {
-            repository.persist(updated)
-        }
+        schedulePersist(updated, persistDebounceMs)
     }
 
     private fun unlockAchievementIfNeeded(
@@ -273,9 +283,7 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             pendingCloudUpload = true
         )
         syncAudioSettings(_saveState.value)
-        viewModelScope.launch {
-            repository.persist(_saveState.value)
-        }
+        schedulePersist(_saveState.value)
         notifyUnlockedAchievements(result.newlyUnlockedAchievements)
         if (result.triggeredReconciliation) {
             _activeCutscene.value = ActiveCutsceneState(
@@ -561,6 +569,9 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
             pauseGame(playSound = false)
         } else {
             audio.pauseMusic()
+        }
+        if (persistJob?.isActive == true) {
+            schedulePersist(_saveState.value)
         }
     }
 
@@ -2325,11 +2336,11 @@ class StarfallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setMusicVolume(volume: Int) {
-        updateAndPersist { it.copy(musicVolume = volume.coerceIn(0, 100)) }
+        updateAndPersist(persistDebounceMs = 150L) { it.copy(musicVolume = volume.coerceIn(0, 100)) }
     }
 
     fun setSfxVolume(volume: Int) {
-        updateAndPersist { it.copy(sfxVolume = volume.coerceIn(0, 100)) }
+        updateAndPersist(persistDebounceMs = 150L) { it.copy(sfxVolume = volume.coerceIn(0, 100)) }
     }
 
     fun setMusicTrack(trackId: String) {

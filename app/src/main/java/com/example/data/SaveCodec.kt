@@ -258,6 +258,13 @@ object SaveCodec {
 
         val snapObj = data.optJSONObject("preCollectionSnapshot")
         val snapshot = snapObj?.let { s ->
+            val snapMusicRaw = s.optString("musicTrack", GameplayMusicTrack.Auto.id)
+                .takeIf { it in GameplayMusicTrack.validIds } ?: GameplayMusicTrack.Auto.id
+            val snapMusic = if (snapMusicRaw == GameplayMusicTrack.Auto.id || snapMusicRaw in ownedMusicTracks) {
+                snapMusicRaw
+            } else {
+                GameplayMusicTrack.Auto.id
+            }
             LoadoutSnapshot(
                 theme = s.optString("theme", StarfallThemeOption.Classic.id).takeIf { it in ownedThemes } ?: StarfallThemeOption.Classic.id,
                 blockSkin = s.optString("blockSkin", BlockSkinOption.Classic.id).takeIf { it in ownedBlockSkins } ?: BlockSkinOption.Classic.id,
@@ -267,7 +274,7 @@ object SaveCodec {
                 buttonStyle = s.optString("buttonStyle", UiButtonOption.Classic.id).takeIf { it in ownedButtonStyles } ?: UiButtonOption.Classic.id,
                 clearFx = s.optString("clearFx", ClearFxOption.Classic.id).takeIf { it in ownedClearFx } ?: ClearFxOption.Classic.id,
                 ghostStyle = s.optString("ghostStyle", GhostStyleOption.Classic.id).takeIf { it in ownedGhostStyles } ?: GhostStyleOption.Classic.id,
-                musicTrack = s.optString("musicTrack", GameplayMusicTrack.Auto.id),
+                musicTrack = snapMusic,
                 blockSfxPack = s.optString("blockSfxPack", BlockSfxPackOption.Classic.id).takeIf { it in ownedBlockSfxPacks } ?: BlockSfxPackOption.Classic.id,
                 playerOutfitId = s.optString("playerOutfitId", "outfit_cadet").takeIf { it in ownedCharacterItems } ?: "outfit_cadet",
                 playerFaceId = s.optString("playerFaceId", "face_determined").takeIf { it in ownedCharacterItems } ?: "face_determined"
